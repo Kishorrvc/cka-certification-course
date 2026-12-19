@@ -1,0 +1,332 @@
+/* CKA Course — Shared Stylesheet */
+/* Tufte-inspired clean typography */
+
+:root {
+  --bg: #fafaf8;
+  --fg: #1a1a1a;
+  --accent: #7c3aed;       /* AI purple */
+  --accent-light: #e8f0fe;
+  --success: #1e7e34;
+  --danger: #c0392b;
+  --warn: #e67e22;
+  --code-bg: #1e1e2e;
+  --code-fg: #cdd6f4;
+  --border: #d1d5db;
+  --muted: #6b7280;
+  --max-width: 860px;
+  --font-serif: 'Georgia', 'Times New Roman', serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', 'Fira Code', 'Courier New', monospace;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  font-size: 17px;
+  line-height: 1.7;
+  padding: 2rem 1.5rem 4rem;
+}
+
+.page {
+  max-width: var(--max-width);
+  margin: 0 auto;
+}
+
+/* ── Header ── */
+.lesson-header {
+  border-bottom: 3px solid var(--accent);
+  padding-bottom: 1.5rem;
+  margin-bottom: 2.5rem;
+}
+
+.lesson-header .breadcrumb {
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin-bottom: 0.5rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.lesson-header .breadcrumb a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.lesson-header h1 {
+  font-size: 2rem;
+  font-weight: 700;
+  color: var(--fg);
+  line-height: 1.2;
+}
+
+.lesson-header .meta {
+  margin-top: 0.5rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+  display: flex;
+  gap: 1.5rem;
+  flex-wrap: wrap;
+}
+
+.lesson-header .meta span::before { margin-right: 0.3rem; }
+
+/* ── Typography ── */
+h2 {
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: var(--accent);
+  margin: 2.5rem 0 1rem;
+  padding-bottom: 0.3rem;
+  border-bottom: 1px solid var(--border);
+}
+
+h3 {
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin: 1.5rem 0 0.5rem;
+}
+
+p { margin-bottom: 1rem; }
+
+a { color: var(--accent); }
+
+ul, ol {
+  margin: 0.5rem 0 1rem 1.5rem;
+}
+
+li { margin-bottom: 0.3rem; }
+
+/* ── Code ── */
+code {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  background: var(--accent-light);
+  color: #1a3a6b;
+  padding: 0.1em 0.4em;
+  border-radius: 3px;
+}
+
+pre {
+  background: var(--code-bg);
+  color: var(--code-fg);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  line-height: 1.6;
+  padding: 1.2rem 1.5rem;
+  border-radius: 8px;
+  overflow-x: auto;
+  margin: 1rem 0 1.5rem;
+  border-left: 4px solid var(--accent);
+}
+
+pre code {
+  background: none;
+  color: inherit;
+  padding: 0;
+  font-size: inherit;
+}
+
+/* ── Callouts ── */
+.callout {
+  border-radius: 8px;
+  padding: 1rem 1.2rem;
+  margin: 1.5rem 0;
+  border-left: 4px solid;
+}
+
+.callout-tip    { background: #f0fdf4; border-color: var(--success); }
+.callout-warn   { background: #fffbeb; border-color: var(--warn); }
+.callout-danger { background: #fff5f5; border-color: var(--danger); }
+.callout-info   { background: var(--accent-light); border-color: var(--accent); }
+
+.callout strong { display: block; margin-bottom: 0.3rem; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.05em; }
+.callout-tip    strong { color: var(--success); }
+.callout-warn   strong { color: var(--warn); }
+.callout-danger strong { color: var(--danger); }
+.callout-info   strong { color: var(--accent); }
+
+/* ── Exam Weight Badge ── */
+.exam-weight {
+  display: inline-block;
+  background: var(--accent);
+  color: white;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 0.2em 0.7em;
+  border-radius: 999px;
+  margin-left: 0.5rem;
+  vertical-align: middle;
+}
+
+/* ── Tables ── */
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1rem 0 1.5rem;
+  font-size: 0.9rem;
+}
+
+th {
+  background: var(--accent);
+  color: white;
+  padding: 0.6rem 1rem;
+  text-align: left;
+  font-weight: 600;
+}
+
+td {
+  padding: 0.6rem 1rem;
+  border-bottom: 1px solid var(--border);
+}
+
+tr:nth-child(even) td { background: #f5f7ff; }
+
+/* ── Quiz Widget ── */
+.quiz {
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 1.5rem;
+  margin: 2rem 0;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+}
+
+.quiz h3 {
+  margin-top: 0;
+  color: var(--accent);
+  font-size: 1rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.quiz-question {
+  margin-bottom: 1.5rem;
+  padding-bottom: 1.5rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.quiz-question:last-child { border-bottom: none; margin-bottom: 0; padding-bottom: 0; }
+
+.quiz-question p {
+  font-weight: 600;
+  margin-bottom: 0.8rem;
+}
+
+.quiz-options label {
+  display: block;
+  padding: 0.5rem 0.8rem;
+  margin: 0.3rem 0;
+  border-radius: 5px;
+  cursor: pointer;
+  border: 1px solid var(--border);
+  transition: background 0.15s;
+}
+
+.quiz-options label:hover { background: var(--accent-light); }
+
+.quiz-options input { margin-right: 0.5rem; }
+
+.quiz-feedback {
+  display: none;
+  margin-top: 0.8rem;
+  padding: 0.6rem 1rem;
+  border-radius: 5px;
+  font-size: 0.9rem;
+}
+
+.quiz-feedback.correct { background: #f0fdf4; color: var(--success); display: block; }
+.quiz-feedback.wrong   { background: #fff5f5; color: var(--danger);  display: block; }
+
+.quiz-btn {
+  margin-top: 1rem;
+  background: var(--accent);
+  color: white;
+  border: none;
+  padding: 0.6rem 1.5rem;
+  border-radius: 6px;
+  font-size: 0.95rem;
+  cursor: pointer;
+  font-weight: 600;
+  transition: opacity 0.15s;
+}
+
+.quiz-btn:hover { opacity: 0.85; }
+
+/* ── Quiz code block (inside questions) ── */
+pre.quiz-code {
+  background: var(--code-bg);
+  color: var(--code-fg);
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  line-height: 1.55;
+  padding: 0.8rem 1.2rem;
+  border-radius: 6px;
+  margin: 0.6rem 0 0.8rem;
+  border-left: 3px solid var(--accent);
+  overflow-x: auto;
+  white-space: pre;
+}
+
+/* ── Answer highlight after checking ── */
+.quiz-options label.selected-correct {
+  background: #f0fdf4;
+  border-color: var(--success);
+  color: var(--success);
+  font-weight: 600;
+}
+
+.quiz-options label.selected-wrong {
+  background: #fff5f5;
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+/* ── Nav ── */
+.lesson-nav {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 3rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--border);
+  gap: 1rem;
+}
+
+.lesson-nav a {
+  display: inline-block;
+  background: var(--accent-light);
+  color: var(--accent);
+  text-decoration: none;
+  padding: 0.6rem 1.2rem;
+  border-radius: 6px;
+  font-weight: 600;
+  font-size: 0.9rem;
+  transition: background 0.15s;
+}
+
+.lesson-nav a:hover { background: var(--accent); color: white; }
+
+/* ── Progress Bar ── */
+.progress-bar {
+  background: var(--border);
+  border-radius: 999px;
+  height: 6px;
+  margin-bottom: 2rem;
+  overflow: hidden;
+}
+
+.progress-bar-fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 999px;
+  transition: width 0.3s;
+}
+
+/* ── Print ── */
+@media print {
+  body { font-size: 12pt; padding: 0; }
+  pre  { font-size: 9pt; }
+  .quiz-btn, .lesson-nav { display: none; }
+}

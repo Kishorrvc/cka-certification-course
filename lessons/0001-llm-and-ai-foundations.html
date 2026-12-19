@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 1 — LLM & AI Foundations | AI Engineer Course</title>
+  <link rel="stylesheet" href="../assets/style.css">
+  <script src="../assets/quiz.js" defer></script>
+  <style>
+    .three-col { display:grid; grid-template-columns:1fr 1fr 1fr; gap:1rem; margin:1rem 0 1.5rem; }
+    .compare-card { border:1px solid var(--border); border-radius:8px; padding:1rem; font-size:.88rem; }
+    .compare-card h4 { margin:0 0 .5rem; font-size:.9rem; }
+    .compare-card ul { margin:.3rem 0 0 1.1rem; }
+    .compare-card li { margin-bottom:.25rem; }
+    .card-world  { border-top:4px solid #3b82f6; }
+    .card-others { border-top:4px solid #f59e0b; }
+    .card-us     { border-top:4px solid #7c3aed; }
+    .ladder { counter-reset:step; }
+    .ladder-step { display:flex; gap:1rem; margin:.6rem 0; align-items:flex-start; }
+    .ladder-step::before { counter-increment:step; content:counter(step); background:var(--accent); color:white; font-weight:700; font-size:.85rem; min-width:1.8rem; height:1.8rem; border-radius:50%; display:flex; align-items:center; justify-content:center; flex-shrink:0; margin-top:.1rem; }
+    @media(max-width:640px){ .three-col{ grid-template-columns:1fr; } }
+  </style>
+</head>
+<body><div class="page">
+
+  <header class="lesson-header">
+    <div class="breadcrumb"><a href="../index.html">⚡ AI Engineer Course</a> › Foundations</div>
+    <h1>LLM &amp; AI Foundations</h1>
+    <div class="meta"><span>📘 Lesson 1 of 8</span><span>⏱ ~30 min</span><span>🎯 Domain: Foundations</span></div>
+  </header>
+  <div class="progress-bar"><div class="progress-bar-fill" style="width:12%"></div></div>
+
+  <div class="callout callout-info">
+    <strong>🎯 Confidence Ladder — by end of this lesson you can:</strong>
+    <div class="ladder" style="margin-top:.6rem">
+      <div class="ladder-step">Explain what an LLM is in 2 sentences to a non-technical person</div>
+      <div class="ladder-step">Choose the right temperature for classification vs creative tasks</div>
+      <div class="ladder-step">Estimate token cost of any input before sending it to an LLM</div>
+      <div class="ladder-step">Explain hallucination and why it's a structural problem, not a bug</div>
+      <div class="ladder-step">Distinguish chatbot vs AI agent — and state the exact difference</div>
+    </div>
+  </div>
+
+  <!-- ══ BIG PICTURE ══ -->
+  <h2>1. The Big Picture — What Problem Do LLMs Solve?</h2>
+  <p>Before LLMs, automating language-based tasks required either:</p>
+  <ul>
+    <li><strong>Rules engines</strong> — brittle, can't handle variation ("pods not starting" ≠ "pods are down" to a rule, but mean the same thing)</li>
+    <li><strong>Custom ML models</strong> — required labelled training data, weeks to build, one model per task</li>
+  </ul>
+  <p>LLMs solved this by training a single model on most of the internet's text — it learned to understand language in general. Now one model can classify GitHub issues, extract namespace names from freeform text, write commit messages, and diagnose Kubernetes errors. No labelled data, no retraining, no rules.</p>
+
+  <!-- ══ ALTERNATIVES ══ -->
+  <h2>2. The LLM Landscape — What's Out There</h2>
+  <div class="three-col">
+    <div class="compare-card card-world">
+      <h4>🌍 OpenAI (GPT-4o)</h4>
+      <ul>
+        <li>Most widely used in tutorials</li>
+        <li>128K context window</li>
+        <li>✅ Huge ecosystem, most examples</li>
+        <li>✅ Function calling mature</li>
+        <li>❌ Not available in all SAP regions</li>
+      </ul>
+    </div>
+    <div class="compare-card card-others">
+      <h4>🔶 Google Gemini</h4>
+      <ul>
+        <li>Used in your hackathon project</li>
+        <li>1M token context window</li>
+        <li>✅ Huge context — full codebase fits</li>
+        <li>✅ Free tier available</li>
+        <li>❌ Less predictable JSON output</li>
+      </ul>
+    </div>
+    <div class="compare-card card-us">
+      <h4>⚡ Anthropic Claude</h4>
+      <ul>
+        <li>Primary model in Marjory agents</li>
+        <li>200K context window</li>
+        <li>✅ Best instruction following</li>
+        <li>✅ Reliable JSON extraction</li>
+        <li>✅ Available via SAP AI Core</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- ══ HOW WE USE IT ══ -->
+  <h2>3. How We Access LLMs — The Raw API Call</h2>
+  <p>First — a neutral example. An LLM is just an HTTP POST:</p>
+  <pre><code>// Independent example: simple question
+const response = await chatCompletion({
+  model: "claude-sonnet",
+  temperature: 0,
+  messages: [
+    { role: "user", content: "What is the capital of France?" }
+  ]
+});
+// response.content → "Paris"</code></pre>
+
+  <p>That's it. No magic. Now how we use it in production agents — extracting structured data from freeform text:</p>
+  <pre><code>// Production: extract namespace + cluster from an issue title
+const result = await ctx.chatCompletion({
+  messages: [{
+    role: "user",
+    content: `Extract namespace and cluster from this issue title.
+    Return ONLY valid JSON: {"namespace":"...","cluster":"..."}
+    Issue: "pods crashing in payment-svc on cluster prod-eu10 since deploy"
+    `
+  }],
+  temperature: 0        // ← deterministic: same input = same JSON every time
+});
+// result.content → '{"namespace":"payment-svc","cluster":"prod-eu10"}'</code></pre>
+
+  <div class="callout callout-tip">
+    <strong>💡 Everything else is built on top of this</strong>
+    Routing decisions, tool calls, pipelines — all of it is just your code deciding what to put in the <code>messages</code> array and what to do with the response string. The LLM is stateless; <em>you</em> manage state.
+  </div>
+
+  <h2>4. Tokens — Why They Matter</h2>
+  <p>LLMs don't read words — they read <strong>tokens</strong> (roughly 4 characters each). Tokens matter for two reasons: <strong>cost</strong> (you pay per token) and <strong>limits</strong> (every model has a max context window).</p>
+  <pre><code># Rule of thumb
+1 token ≈ 4 chars ≈ 0.75 words
+
+"Analyse this K8s pod log:"          →    8 tokens
+A 500-line log file (~5 chars/line)  →  ~625 tokens
+A full 2,000-line log                → ~2,500 tokens
+Claude's context window              → 200,000 tokens (fits entire codebases)
+GPT-4o context window                → 128,000 tokens</code></pre>
+
+  <div class="callout callout-warn">
+    <strong>⚠️ Real Production Bug</strong>
+    In the testenv-troubleshooter agent, passing raw Kubernetes analysis output (~8,000 tokens) to downstream LLM nodes caused garbage responses — the model lost focus. Fix: summarise K8s output into a 200-token structured object before passing it on. <strong>Always budget tokens deliberately.</strong>
+  </div>
+
+  <h2>5. Temperature — Determinism vs Creativity</h2>
+  <table>
+    <thead><tr><th>Temperature</th><th>Behaviour</th><th>Use for</th><th>Example</th></tr></thead>
+    <tbody>
+      <tr><td><code>0.0</code></td><td>Fully deterministic</td><td>JSON extraction, classification</td><td>Extract namespace from issue title</td></tr>
+      <tr><td><code>0.2</code></td><td>Near-deterministic, slight variation</td><td>Diagnosis, recommendations</td><td>Root cause analysis</td></tr>
+      <tr><td><code>0.5</code></td><td>Balanced</td><td>Summaries, reports</td><td>Weekly management report</td></tr>
+      <tr><td><code>0.9</code></td><td>Creative, varied</td><td>Brainstorming, creative writing</td><td>PR description generation</td></tr>
+    </tbody>
+  </table>
+
+  <h2>6. Hallucination — A Structural Problem, Not a Bug</h2>
+  <p>An LLM generates text by predicting "what token comes next?". When asked about internal data it was never trained on, it still generates a confident-sounding answer — just fabricated:</p>
+  <pre><code>// Ask LLM without giving it real data
+"Who owns namespace payment-svc in cluster prod-eu10?"
+→ "Team: Payments Platform, Owner: Sarah Johnson, Slack: #payments"
+   ↑ completely fabricated — sounds real, is wrong</code></pre>
+
+  <p>The fix is not better prompting — it's giving the LLM a <strong>tool to look up real data</strong>:</p>
+  <pre><code>// Give it a tool, then ask
+const owner = await ctx.tools.kubernetes.getProjectCR({ namespace: "payment-svc" });
+// owner = { team: "cloud-ops", contact: "i123456" }  ← real data from K8s
+
+"Namespace owner: " + JSON.stringify(owner) + ". Now answer: who owns payment-svc?"
+→ "Team: cloud-ops, Contact: i123456"   ← grounded in real data</code></pre>
+
+  <h2>7. Chatbot vs AI Agent — The Exact Difference</h2>
+  <table>
+    <thead><tr><th></th><th>Chatbot</th><th>AI Agent</th></tr></thead>
+    <tbody>
+      <tr><td><strong>What it does</strong></td><td>Generates text in a conversation</td><td>Takes actions in the real world</td></tr>
+      <tr><td><strong>Tools</strong></td><td>None — knowledge only from training</td><td>Kubernetes, GitHub, Prometheus, DBs</td></tr>
+      <tr><td><strong>Hallucination risk</strong></td><td>High — no real-world grounding</td><td>Low — tools return real data</td></tr>
+      <tr><td><strong>Examples</strong></td><td>ChatGPT (browser), Claude.ai</td><td>Your issue triage agent, testenv troubleshooter</td></tr>
+      <tr><td><strong>Output</strong></td><td>Text only</td><td>Text + writes labels, creates issues, posts comments</td></tr>
+    </tbody>
+  </table>
+
+  <h2>🧠 Quiz</h2>
+  <div class="quiz" data-quiz="l1-q1">
+    <h3>LLM Foundations</h3>
+    <div class="quiz-question" data-answer="b" data-explanation="LLMs predict the next most likely token based on patterns in training data. They don't retrieve from a database or reason logically — that's why they hallucinate when asked about data they weren't trained on.">
+      <p>1. How does an LLM generate a response?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="l1q1" value="a"> It searches a database of pre-written answers</label>
+        <label><input type="radio" name="l1q1" value="b"> It predicts the next most likely token given the input sequence</label>
+        <label><input type="radio" name="l1q1" value="c"> It executes logical rules defined by its creators</label>
+        <label><input type="radio" name="l1q1" value="d"> It downloads information from the internet in real time</label>
+      </div><div class="quiz-feedback"></div>
+    </div>
+    <div class="quiz-question" data-answer="c" data-explanation="Temperature 0 is fully deterministic — same input always produces same output. This is what you want for structured extraction or classification where consistency matters. Higher temperature = more variation.">
+      <p>2. You need to extract a namespace name from issue text as JSON — always the same output. Temperature?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="l1q2" value="a"> 1.0 — maximum detail</label>
+        <label><input type="radio" name="l1q2" value="b"> 0.7 — balanced</label>
+        <label><input type="radio" name="l1q2" value="c"> 0.0 — deterministic, same input = same output</label>
+        <label><input type="radio" name="l1q2" value="d"> Temperature doesn't affect JSON output</label>
+      </div><div class="quiz-feedback"></div>
+    </div>
+    <div class="quiz-question" data-answer="a" data-explanation="Hallucination is structural — the LLM generates plausible text from training patterns. Without a tool to look up real data, it fills in gaps confidently. The fix is a tool call that returns real data to ground the LLM's answer.">
+      <p>3. LLM confidently answers 'Owner: Sarah Johnson' for a namespace it was never trained on. This is:</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="l1q3" value="a"> Hallucination — generating plausible but fabricated text from training patterns</label>
+        <label><input type="radio" name="l1q3" value="b"> A bug — the model has a memory leak from a previous session</label>
+        <label><input type="radio" name="l1q3" value="c"> Expected — the LLM queried your K8s cluster automatically</label>
+        <label><input type="radio" name="l1q3" value="d"> A prompt injection attack — someone planted false data in training</label>
+      </div><div class="quiz-feedback"></div>
+    </div>
+    <div class="quiz-question" data-answer="d" data-explanation="The key difference is actions. A chatbot generates text. An agent takes actions (writes labels, creates issues, queries K8s) using tools. Both use an LLM — the agent just goes further.">
+      <p>4. What is the exact difference between a chatbot and an AI agent?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="l1q4" value="a"> Agents use bigger models with more parameters</label>
+        <label><input type="radio" name="l1q4" value="b"> Agents have internet access; chatbots don't</label>
+        <label><input type="radio" name="l1q4" value="c"> Agents run faster because they cache previous responses</label>
+        <label><input type="radio" name="l1q4" value="d"> Agents take actions via tools; chatbots only generate text</label>
+      </div><div class="quiz-feedback"></div>
+    </div>
+    <div class="quiz-question" data-answer="b" data-explanation="~500 lines × 5 chars = 2,500 chars ÷ 4 = ~625 tokens. Knowing this lets you decide whether to truncate before sending. Always estimate token cost before writing the prompt.">
+      <p>5. Roughly how many tokens is a 500-line Kubernetes log file (~5 chars/line)?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="l1q5" value="a"> ~50 tokens — tokens are whole lines</label>
+        <label><input type="radio" name="l1q5" value="b"> ~625 tokens — 4 chars per token</label>
+        <label><input type="radio" name="l1q5" value="c"> ~5,000 tokens — each word is a token</label>
+        <label><input type="radio" name="l1q5" value="d"> Tokens only count code syntax, not log text</label>
+      </div><div class="quiz-feedback"></div>
+    </div>
+    <div class="quiz-question" data-answer="c" data-explanation="Claude is the primary model in production Marjory agents because of reliable JSON extraction and instruction following. Gemini was used in the security manager hackathon. GPT-4o is widely used in tutorials but isn't primary in this stack.">
+      <p>6. Which LLM is used as the primary model in Marjory production agents, and why?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="l1q6" value="a"> GPT-4o — most widely documented</label>
+        <label><input type="radio" name="l1q6" value="b"> Gemini — largest context window</label>
+        <label><input type="radio" name="l1q6" value="c"> Claude — best instruction following and reliable JSON extraction, via SAP AI Core</label>
+        <label><input type="radio" name="l1q6" value="d"> A fine-tuned internal SAP model for DevOps tasks</label>
+      </div><div class="quiz-feedback"></div>
+    </div>
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('l1-q1')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('l1-q1')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="l1-q1-score"></div>
+
+  <div class="callout callout-tip">
+    <strong>💬 Ask your teacher!</strong>
+    Unclear on tokens? Want to see a hallucination example live? Ask — this is the foundation everything else builds on.
+  </div>
+  <nav class="lesson-nav">
+    <a href="../index.html">← Course Home</a>
+    <a href="0002-agentic-ai-concepts.html">Lesson 2: Agentic AI Concepts →</a>
+  </nav>
+</div></body></html>

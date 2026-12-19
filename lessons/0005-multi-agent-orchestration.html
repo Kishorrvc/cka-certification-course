@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 5 — Multi-Agent Orchestration | AI Engineer Course</title>
+  <link rel="stylesheet" href="../assets/style.css">
+  <script src="../assets/quiz.js" defer></script>
+  <style>
+    .three-col { display:grid; grid-template-columns:1fr 1fr 1fr; gap:1rem; margin:1rem 0 1.5rem; }
+    .compare-card { border:1px solid var(--border); border-radius:8px; padding:1rem; font-size:.88rem; }
+    .compare-card h4 { margin:0 0 .5rem; font-size:.9rem; }
+    .compare-card ul { margin:.3rem 0 0 1.1rem; }
+    .compare-card li { margin-bottom:.25rem; }
+    .card-world  { border-top:4px solid #3b82f6; }
+    .card-others { border-top:4px solid #f59e0b; }
+    .card-us     { border-top:4px solid #7c3aed; }
+    .ladder { counter-reset:step; }
+    .ladder-step { display:flex; gap:1rem; margin:.6rem 0; align-items:flex-start; }
+    .ladder-step::before { counter-increment:step; content:counter(step); background:var(--accent); color:white; font-weight:700; font-size:.85rem; min-width:1.8rem; height:1.8rem; border-radius:50%; display:flex; align-items:center; justify-content:center; flex-shrink:0; margin-top:.1rem; }
+    .diff { display:grid; grid-template-columns:1fr 1fr; gap:1rem; margin:1rem 0 1.5rem; }
+    .diff-bad  { border:2px solid var(--danger); border-radius:8px; padding:.8rem 1rem; }
+    .diff-good { border:2px solid var(--success); border-radius:8px; padding:.8rem 1rem; }
+    .diff-label { font-size:.75rem; font-weight:700; text-transform:uppercase; margin-bottom:.4rem; }
+    .diff-bad .diff-label  { color:var(--danger); }
+    .diff-good .diff-label { color:var(--success); }
+    .diff pre { margin:.3rem 0 0; font-size:.8rem; }
+    @media(max-width:640px){ .three-col,.diff{ grid-template-columns:1fr; } }
+  </style>
+</head>
+<body><div class="page">
+
+  <header class="lesson-header">
+    <div class="breadcrumb"><a href="../index.html">⚡ AI Engineer Course</a> › Multi-Agent</div>
+    <h1>Multi-Agent Orchestration</h1>
+    <div class="meta"><span>📘 Lesson 5 of 8</span><span>⏱ ~35 min</span><span>🎯 Domain: Multi-Agent</span></div>
+  </header>
+  <div class="progress-bar"><div class="progress-bar-fill" style="width:62%"></div></div>
+
+  <div class="callout callout-info">
+    <strong>🎯 Confidence Ladder — by end of this lesson you can:</strong>
+    <div class="ladder" style="margin-top:.6rem">
+      <div class="ladder-step">Explain why you'd delegate to a sub-agent instead of calling a tool directly</div>
+      <div class="ladder-step">Use addSubagentNode() correctly (not inline invocation inside ACTION)</div>
+      <div class="ladder-step">Pass a BTP destination name, not a URL, to K8s sub-agents</div>
+      <div class="ladder-step">Fix the agentName vs agentRef bug in graph.yaml generation</div>
+      <div class="ladder-step">Design an orchestrator that delegates to 3 specialists and merges results</div>
+    </div>
+  </div>
+
+  <!-- ══ BIG PICTURE ══ -->
+  <h2>1. The Big Picture — Why Multiple Agents?</h2>
+  <p>One agent can handle one domain well. But a troubleshooter needs to understand Kubernetes <em>and</em> GitHub releases <em>and</em> Helm values <em>and</em> CI workflows. Building all of that into one agent creates a monolith — hard to test, hard to maintain, hard to reuse.</p>
+  <p>Multi-agent solves this by decomposing into <strong>specialists</strong>:</p>
+  <pre><code>Orchestrator ("troubleshoot broken env")
+  ├── K8s Specialist Agent     → pod health, namespace status
+  ├── GitHub Specialist Agent  → recent releases, failed workflows
+  └── Helm Specialist Agent    → misconfigured values, wrong image tags
+        ↓
+  Orchestrator synthesises all 3 responses into one diagnosis</code></pre>
+  <p>Each specialist is small, focused, independently testable, and reusable in other pipelines.</p>
+
+  <!-- ══ ALTERNATIVES ══ -->
+  <h2>2. Multi-Agent Patterns — The Landscape</h2>
+  <div class="three-col">
+    <div class="compare-card card-world">
+      <h4>🌍 AutoGen / CrewAI</h4>
+      <ul>
+        <li>Agents talk to each other in chat</li>
+        <li>Open-ended "swarm" collaboration</li>
+        <li>✅ Flexible, emergent behaviour</li>
+        <li>❌ Non-deterministic flow</li>
+        <li>❌ Hard to debug, hard to test</li>
+      </ul>
+    </div>
+    <div class="compare-card card-others">
+      <h4>🔶 LangGraph Subgraphs</h4>
+      <ul>
+        <li>Graph inside a graph (nested)</li>
+        <li>Sub-graph = reusable component</li>
+        <li>✅ Structured, deterministic</li>
+        <li>✅ Industry standard pattern</li>
+        <li>❌ All in one codebase</li>
+      </ul>
+    </div>
+    <div class="compare-card card-us">
+      <h4>⚡ Marjory agentRef Pattern</h4>
+      <ul>
+        <li>Separate deployed agents</li>
+        <li>Orchestrator calls by name</li>
+        <li>✅ Fully independent repos</li>
+        <li>✅ Each agent versioned separately</li>
+        <li>✅ Reusable across all orchestrators</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- ══ HOW WE DO IT ══ -->
+  <h2>3. The addSubagentNode Pattern — Right Way</h2>
+  <p>Independent example first — a travel planner that delegates to specialists:</p>
+  <pre><code>// Orchestrator delegates flight search to a specialist agent
+graph.addSubagentNode({
+  name: "findFlights",
+  agentRef: "bundled/flight-search-agent",
+  messageBuilder: (state) =>
+    `Find flights from ${state.origin} to ${state.destination} on ${state.date}`
+});
+
+// Then merge the result in the next node
+graph.addNode("planTrip", async (state) => {
+  // state.findFlights contains the sub-agent's response
+  return { itinerary: `Flights: ${state.findFlights}\nHotel: ...` };
+});
+
+graph.addEdge("findFlights", "planTrip");</code></pre>
+
+  <p>Now how we use it in production — the testenv troubleshooter:</p>
+  <pre><code>// extension.ts — testenv troubleshooter
+graph.addSubagentNode({
+  name: "analyzeCluster",
+  agentRef: "bundled/k8s-cluster-analysis",    // ← agentRef, not agentName!
+  messageBuilder: (state) =>
+    `Analyse namespace ${state.namespace} on cluster ${state.cluster}`
+    // state.cluster is a BTP destination name e.g. "dev-cluster-01"
+    // NOT a URL like "https://api.dev-cluster-01.example.com"
+});
+
+graph.addNode("synthesise", async (state) => {
+  const k8sSummary  = state.analyzeCluster;   // ← sub-agent response in state
+  const result = await ctx.chatCompletion({ messages: [{
+    role: "user",
+    content: `K8s analysis: ${k8sSummary}. What is the root cause and next action?`
+  }]});
+  return { diagnosis: result.content };
+});</code></pre>
+
+  <div class="callout callout-warn">
+    <strong>⚠️ 3 Real Bugs — All From Sub-Agent Wiring</strong>
+    <strong>Bug 1 — HTTP 400:</strong> Calling sub-agent inline inside an ACTION node instead of using <code>addSubagentNode()</code>. The platform doesn't support inline invocation.<br><br>
+    <strong>Bug 2 — Agent not found:</strong> <code>graph.yaml</code> was emitting <code>agentName</code> instead of <code>agentRef</code>. The platform requires <code>agentRef</code>.<br><br>
+    <strong>Bug 3 — K8s auth failure:</strong> Passing <code>https://api.cluster.com</code> as the cluster. The K8s sub-agent expects a <strong>BTP destination name</strong> like <code>dev-cluster-01</code>, not a URL.
+  </div>
+
+  <h2>4. The Bug Fixes Side by Side</h2>
+  <div class="diff">
+    <div class="diff-bad">
+      <div class="diff-label">❌ Bug 1 — inline invocation</div>
+      <pre><code>// Inside an ACTION node — not supported
+graph.addNode("analyze", async (state) => {
+  const result = await ctx.invokeAgent(
+    "k8s-analysis", state.namespace
+  );  // ← HTTP 400
+});</code></pre>
+    </div>
+    <div class="diff-good">
+      <div class="diff-label">✅ Fix — addSubagentNode</div>
+      <pre><code>// At extension level, not inside a node
+graph.addSubagentNode({
+  name: "analyzeCluster",
+  agentRef: "bundled/k8s-cluster-analysis",
+  messageBuilder: (state) =>
+    `Analyse ${state.namespace}`
+});</code></pre>
+    </div>
+  </div>
+  <div class="diff">
+    <div class="diff-bad">
+      <div class="diff-label">❌ Bug 3 — URL as cluster</div>
+      <pre><code>state.cluster = "https://api.dev01.example.com";
+// K8s sub-agent: auth failure — expected
+// a BTP destination name, got a URL</code></pre>
+    </div>
+    <div class="diff-good">
+      <div class="diff-label">✅ Fix — BTP destination name</div>
+      <pre><code>state.cluster = "dev-cluster-01";
+// BTP destination name — platform resolves
+// credentials automatically from Vault</code></pre>
+    </div>
+  </div>
+
+  <h2>5. Context Passing — What the Sub-Agent Receives</h2>
+  <pre><code>// The messageBuilder is what the sub-agent sees as its user message
+graph.addSubagentNode({
+  name: "analyzeCluster",
+  agentRef: "bundled/k8s-cluster-analysis",
+  messageBuilder: (state) => {
+    // Include everything the sub-agent needs
+    // Sub-agent has NO access to parent's state directly
+    return [
+      `Namespace: ${state.namespace}`,
+      `Cluster: ${state.cluster}`,
+      `Focus on: pod restarts, deployment health, recent events`,
+      `Return: JSON with health summary and top 3 issues`
+    ].join("\n");
+  }
+});</code></pre>
+
+  <div class="callout callout-tip">
+    <strong>💡 Sub-agent isolation</strong>
+    The sub-agent has no access to the parent orchestrator's state. Everything it needs must be in the <code>messageBuilder</code> string. Think of it as an API call — you pass params in, you get a response back.
+  </div>
+
+  <h2>🧠 Quiz</h2>
+  <div class="quiz" data-quiz="l5-q1">
+    <h3>Multi-Agent Patterns</h3>
+    <div class="quiz-question" data-answer="c" data-explanation="Calling a sub-agent inline inside an ACTION node (ctx.invokeAgent()) is not supported. Use addSubagentNode() at the extension level — this registers a proper graph node that the platform knows how to execute.">
+      <p>1. Your sub-agent call returns HTTP 400. You're calling it inside an ACTION node. Fix?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="l5q1" value="a"> Add error handling with try/catch and retry the call</label>
+        <label><input type="radio" name="l5q1" value="b"> Move the call to an LLM node instead — LLM nodes support sub-agent calls</label>
+        <label><input type="radio" name="l5q1" value="c"> Use addSubagentNode() at extension level — inline invocation inside ACTION nodes is not supported</label>
+        <label><input type="radio" name="l5q1" value="d"> Pass the sub-agent URL as a tool instead of using the agentRef pattern</label>
+      </div><div class="quiz-feedback"></div>
+    </div>
+    <div class="quiz-question" data-answer="b" data-explanation="The platform requires agentRef, not agentName. If your generate-graph.ts emits agentName, the platform can't resolve the agent. Check graph.yaml output after build — it must have agentRef.">
+      <p>2. graph.yaml has <code>agentName: k8s-analysis</code> but the platform says agent not found. Fix?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="l5q2" value="a"> Register the agent name in platform config under a name alias</label>
+        <label><input type="radio" name="l5q2" value="b"> Change to <code>agentRef</code> — the platform requires agentRef, not agentName</label>
+        <label><input type="radio" name="l5q2" value="c"> Prefix the name with "bundled/" — bundled agents require the prefix</label>
+        <label><input type="radio" name="l5q2" value="d"> Deploy the sub-agent to the same repo as the orchestrator</label>
+      </div><div class="quiz-feedback"></div>
+    </div>
+    <div class="quiz-question" data-answer="d" data-explanation="The K8s sub-agent expects a BTP destination name (e.g. 'dev-cluster-01') — the platform resolves credentials from Vault automatically. Passing a URL bypasses this credential resolution and causes auth failures.">
+      <p>3. K8s sub-agent returns auth failure. You passed <code>cluster: 'https://api.dev01.com'</code>. Fix?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="l5q3" value="a"> Add a Bearer token to the cluster URL: <code>https://token@api.dev01.com</code></label>
+        <label><input type="radio" name="l5q3" value="b"> Use the cluster internal IP instead of the external URL</label>
+        <label><input type="radio" name="l5q3" value="c"> Configure the K8s sub-agent to accept URL format in its config.yaml</label>
+        <label><input type="radio" name="l5q3" value="d"> Pass the BTP destination name (e.g. 'dev-cluster-01') — not a URL</label>
+      </div><div class="quiz-feedback"></div>
+    </div>
+    <div class="quiz-question" data-answer="a" data-explanation="The sub-agent has no access to the parent's state. Everything it needs must be passed explicitly in the messageBuilder string. Think of it as an API call — you send params, it returns a response.">
+      <p>4. How does a sub-agent access the namespace and cluster from the orchestrator's state?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="l5q4" value="a"> Via messageBuilder — parent explicitly includes them in the sub-agent's input message</label>
+        <label><input type="radio" name="l5q4" value="b"> Automatically — sub-agents inherit the parent orchestrator's full state</label>
+        <label><input type="radio" name="l5q4" value="c"> Via a shared Redis cache — parent writes, sub-agent reads</label>
+        <label><input type="radio" name="l5q4" value="d"> Via context headers — the platform passes state as HTTP headers to sub-agents</label>
+      </div><div class="quiz-feedback"></div>
+    </div>
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('l5-q1')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('l5-q1')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="l5-q1-score"></div>
+
+  <div class="callout callout-tip">
+    <strong>💬 Ask your teacher!</strong>
+    Want to design a multi-agent system for a task you have in mind? Let's map out the orchestrator and specialists together.
+  </div>
+  <nav class="lesson-nav">
+    <a href="0004-prompt-engineering.html">← Lesson 4: Prompt Engineering</a>
+    <a href="0006-ai-agent-testing.html">Lesson 6: AI Agent Testing →</a>
+  </nav>
+</div></body></html>

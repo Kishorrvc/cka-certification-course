@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Engineer Course</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <style>
+    .course-hero {
+      background: linear-gradient(135deg, #7c3aed 0%, #4f46e5 60%, #0ea5e9 100%);
+      color: white; border-radius: 14px;
+      padding: 2.8rem 2.2rem 2.4rem; margin-bottom: 2.5rem; text-align: center;
+    }
+    .course-hero h1 { font-size: 2.4rem; margin-bottom: 0.5rem; font-weight: 800; }
+    .course-hero p  { font-size: 1.05rem; opacity: .88; max-width: 540px; margin: 0 auto .8rem; }
+    .pill { display:inline-block; background:rgba(255,255,255,.18); border-radius:999px;
+            padding:.3em 1em; font-size:.8rem; font-weight:600; margin:.25rem .2rem; }
+    .domain-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:1.1rem; margin-bottom:2.5rem; }
+    .domain-card { background:white; border:1px solid var(--border); border-radius:10px;
+                   padding:1.2rem 1.4rem; border-top:4px solid var(--accent); }
+    .domain-card h3 { font-size:.95rem; color:var(--accent); margin:0 0 .5rem; }
+    .domain-card ul { margin:.3rem 0 0 1rem; font-size:.85rem; color:var(--muted); }
+    .lesson-list { list-style:none; margin:0; padding:0; border:1px solid var(--border); border-radius:10px; overflow:hidden; }
+    .lesson-list li { display:flex; align-items:center; gap:1rem; padding:.9rem 1.2rem;
+                      border-bottom:1px solid var(--border); background:white; }
+    .lesson-list li:last-child { border-bottom:none; }
+    .lesson-list li:hover { background:var(--accent-light); }
+    .num  { background:var(--accent); color:white; font-weight:700; font-size:.8rem;
+            width:2.1rem; height:2.1rem; border-radius:50%;
+            display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+    .lesson-list a   { text-decoration:none; color:var(--fg); font-weight:600; flex:1; font-size:.95rem; }
+    .domain-tag      { font-size:.72rem; background:var(--accent-light); color:var(--accent);
+                       padding:.2em .7em; border-radius:4px; white-space:nowrap; }
+    .status-done     { color:var(--success); font-size:.82rem; font-weight:600; white-space:nowrap; }
+    .status-todo     { color:var(--muted);   font-size:.82rem; white-space:nowrap; }
+    .qa-btn { display:inline-flex; align-items:center; gap:.6rem; background:var(--accent);
+              color:white; padding:.7rem 1.4rem; border-radius:8px; text-decoration:none;
+              font-weight:600; margin-bottom:1.6rem; font-size:.95rem; }
+    .qa-btn:hover { opacity:.88; }
+    section.lessons h2 { margin-top:2rem; }
+  </style>
+</head>
+<body>
+<div class="page">
+
+  <div class="course-hero">
+    <h1>⚡ AI Engineer Course</h1>
+    <p>From DevOps engineer to AI agent builder — grounded in real production experience</p>
+    <div>
+      <span class="pill">8 Domains</span>
+      <span class="pill">8 Lessons</span>
+      <span class="pill">Beginner → Production</span>
+      <span class="pill">Hands-on Quizzes</span>
+    </div>
+  </div>
+
+  <a class="qa-btn" href="lessons/qa-reference.html">❓ Q&amp;A Quick Reference — All concepts in one place</a>
+
+  <h2>📊 Course Domains</h2>
+  <div class="domain-grid">
+    <div class="domain-card">
+      <h3>1. LLM &amp; AI Foundations</h3>
+      <ul><li>What LLMs are &amp; how they work</li><li>Tokens, context, temperature</li><li>AI vs ML vs Agents</li></ul>
+    </div>
+    <div class="domain-card">
+      <h3>2. Agentic AI — Concepts</h3>
+      <ul><li>What makes something an "agent"</li><li>Tools, nodes, routes</li><li>Graph vs chat agents</li></ul>
+    </div>
+    <div class="domain-card">
+      <h3>3. Graph-Based Pipelines</h3>
+      <ul><li>Pipeline design patterns</li><li>Fan-out / fan-in</li><li>WASM compilation</li></ul>
+    </div>
+    <div class="domain-card">
+      <h3>4. Prompt Engineering</h3>
+      <ul><li>Grounding &amp; hallucination</li><li>Structured extraction</li><li>Runtime overrides</li></ul>
+    </div>
+    <div class="domain-card">
+      <h3>5. Multi-Agent Orchestration</h3>
+      <ul><li>Sub-agent delegation</li><li>Context passing</li><li>Conversation state</li></ul>
+    </div>
+    <div class="domain-card">
+      <h3>6. AI Agent Testing</h3>
+      <ul><li>MockPlatform pattern</li><li>Node unit tests</li><li>Pipeline integration tests</li></ul>
+    </div>
+    <div class="domain-card">
+      <h3>7. AIOps</h3>
+      <ul><li>LLM-driven issue triage</li><li>K8s + Prometheus + LLM</li><li>Safe production patterns</li></ul>
+    </div>
+    <div class="domain-card">
+      <h3>8. Agent Infrastructure</h3>
+      <ul><li>GitOps for agents</li><li>Versioning &amp; deployment</li><li>MCP servers</li></ul>
+    </div>
+  </div>
+
+  <section class="lessons">
+    <h2>📚 Lessons</h2>
+    <ul class="lesson-list">
+      <li>
+        <div class="num">1</div>
+        <a href="lessons/0001-llm-and-ai-foundations.html">LLM &amp; AI Foundations</a>
+        <span class="domain-tag">Foundations</span>
+        <span class="status-done">✅ Ready</span>
+      </li>
+      <li>
+        <div class="num">2</div>
+        <a href="lessons/0002-agentic-ai-concepts.html">Agentic AI — Concepts &amp; Patterns</a>
+        <span class="domain-tag">Agents</span>
+        <span class="status-done">✅ Ready</span>
+      </li>
+      <li>
+        <div class="num">3</div>
+        <a href="lessons/0003-graph-based-pipelines.html">Graph-Based Agent Pipelines</a>
+        <span class="domain-tag">Pipelines</span>
+        <span class="status-done">✅ Ready</span>
+      </li>
+      <li>
+        <div class="num">4</div>
+        <a href="lessons/0004-prompt-engineering.html">LLM Prompt Engineering</a>
+        <span class="domain-tag">Prompts</span>
+        <span class="status-done">✅ Ready</span>
+      </li>
+      <li>
+        <div class="num">5</div>
+        <a href="lessons/0005-multi-agent-orchestration.html">Multi-Agent Orchestration</a>
+        <span class="domain-tag">Orchestration</span>
+        <span class="status-done">✅ Ready</span>
+      </li>
+      <li>
+        <div class="num">6</div>
+        <a href="lessons/0006-ai-agent-testing.html">AI Agent Testing</a>
+        <span class="domain-tag">Testing</span>
+        <span class="status-done">✅ Ready</span>
+      </li>
+      <li>
+        <div class="num">7</div>
+        <a href="lessons/0007-aiops.html">AIOps — AI for DevOps</a>
+        <span class="domain-tag">AIOps</span>
+        <span class="status-done">✅ Ready</span>
+      </li>
+      <li>
+        <div class="num">8</div>
+        <a href="lessons/0008-agent-infrastructure.html">Agent Infrastructure &amp; Deployment</a>
+        <span class="domain-tag">Infra</span>
+        <span class="status-done">✅ Ready</span>
+      </li>
+    </ul>
+  </section>
+
+</div>
+</body>
+</html>

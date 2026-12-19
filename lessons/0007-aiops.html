@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 7 — AIOps | AI Engineer Course</title>
+  <link rel="stylesheet" href="../assets/style.css">
+  <script src="../assets/quiz.js" defer></script>
+  <style>
+    .three-col { display:grid; grid-template-columns:1fr 1fr 1fr; gap:1rem; margin:1rem 0 1.5rem; }
+    .compare-card { border:1px solid var(--border); border-radius:8px; padding:1rem; font-size:.88rem; }
+    .compare-card h4 { margin:0 0 .5rem; font-size:.9rem; }
+    .compare-card ul { margin:.3rem 0 0 1.1rem; }
+    .compare-card li { margin-bottom:.25rem; }
+    .card-world  { border-top:4px solid #3b82f6; }
+    .card-others { border-top:4px solid #f59e0b; }
+    .card-us     { border-top:4px solid #7c3aed; }
+    .ladder { counter-reset:step; }
+    .ladder-step { display:flex; gap:1rem; margin:.6rem 0; align-items:flex-start; }
+    .ladder-step::before { counter-increment:step; content:counter(step); background:var(--accent); color:white; font-weight:700; font-size:.85rem; min-width:1.8rem; height:1.8rem; border-radius:50%; display:flex; align-items:center; justify-content:center; flex-shrink:0; margin-top:.1rem; }
+    @media(max-width:640px){ .three-col{ grid-template-columns:1fr; } }
+  </style>
+</head>
+<body><div class="page">
+
+  <header class="lesson-header">
+    <div class="breadcrumb"><a href="../index.html">⚡ AI Engineer Course</a> › AIOps</div>
+    <h1>AIOps — AI for DevOps Automation</h1>
+    <div class="meta"><span>📘 Lesson 7 of 8</span><span>⏱ ~35 min</span><span>🎯 Domain: AIOps</span></div>
+  </header>
+  <div class="progress-bar"><div class="progress-bar-fill" style="width:87%"></div></div>
+
+  <div class="callout callout-info">
+    <strong>🎯 Confidence Ladder — by end of this lesson you can:</strong>
+    <div class="ladder" style="margin-top:.6rem">
+      <div class="ladder-step">Draw the full signal chain for the issue triage agent (GitHub → K8s → Prometheus → LLM → label)</div>
+      <div class="ladder-step">Explain why you summarise K8s data before passing to LLM — not raw JSON</div>
+      <div class="ladder-step">Choose the right Prometheus offset for a 60-day-old issue (and explain why)</div>
+      <div class="ladder-step">Rank the 3 signals (namespace gone / pod restarts / issue age) by strength</div>
+      <div class="ladder-step">Design an AIOps agent for a new DevOps problem you have right now</div>
+    </div>
+  </div>
+
+  <!-- ══ BIG PICTURE ══ -->
+  <h2>1. The Big Picture — AIOps Is Not Dashboards</h2>
+  <p>Most "AIOps" tools are dashboards with anomaly detection — they show you the problem. What you built is different: agents that <strong>act on the problem</strong>.</p>
+
+  <table>
+    <thead><tr><th>Traditional DevOps</th><th>AIOps (what you built)</th></tr></thead>
+    <tbody>
+      <tr><td>Engineer manually reviews 50 backlog issues</td><td>Agent analyses all 50, labels with recommendations</td></tr>
+      <tr><td>Engineer SSHs into cluster to diagnose failure</td><td>Agent queries K8s + Helm + GitHub, returns root cause</td></tr>
+      <tr><td>Engineer writes weekly management report</td><td>Agent generates report on demand from live data</td></tr>
+      <tr><td>Engineer searches Slack to find namespace owner</td><td>Agent queries K8s ProjectCR, returns owner instantly</td></tr>
+    </tbody>
+  </table>
+
+  <!-- ══ ALTERNATIVES ══ -->
+  <h2>2. Approaches to AIOps — Compared</h2>
+  <div class="three-col">
+    <div class="compare-card card-world">
+      <h4>🌍 Rule-Based Automation</h4>
+      <ul>
+        <li>if age > 30 days → close</li>
+        <li>Existing: GitHub Actions, scripts</li>
+        <li>✅ Predictable, auditable</li>
+        <li>❌ Blindly closes active issues</li>
+        <li>❌ No judgment, no context</li>
+      </ul>
+    </div>
+    <div class="compare-card card-others">
+      <h4>🔶 LLM + Single Prompt</h4>
+      <ul>
+        <li>Dump all data into one prompt</li>
+        <li>Used in many AI coding tools</li>
+        <li>✅ Simple to build</li>
+        <li>❌ Context overflow for 50 issues</li>
+        <li>❌ Can't query live K8s/Prometheus</li>
+      </ul>
+    </div>
+    <div class="compare-card card-us">
+      <h4>⚡ Multi-Signal Agent Pipeline</h4>
+      <ul>
+        <li>GitHub + K8s + Prometheus signals</li>
+        <li>Conditional routing per signal</li>
+        <li>✅ Grounded in live data</li>
+        <li>✅ Skips expensive queries early</li>
+        <li>✅ Actionable: writes labels + comments</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- ══ HOW WE DO IT ══ -->
+  <h2>3. The Full Signal Chain</h2>
+  <pre><code>// Issue triage — full pipeline per issue
+issue.title + issue.body
+  → extractContext (LLM)
+      → { namespace: "pay-svc", cluster: "prod-eu10" }
+
+namespace
+  → listNamespaces (K8s tool)
+      → namespaceExists: false           ← strong close signal
+
+if namespaceExists: false
+  → ROUTER: skip K8s + Prometheus        ← save expensive calls
+  → classifyIssue (LLM) directly
+
+if namespaceExists: true
+  → analyzeCluster (K8s sub-agent)
+      → { running: 8, crashLoop: 2, restarts: 47 }
+  → queryPrometheus (Prometheus tool)
+      → { requestRate: 0.0, offset: "2d" }  ← no traffic in last 2 days
+  → classifyIssue (LLM)
+      → { decision: "close", reason: "No traffic + all pods healthy" }
+
+decision
+  → applyLabel + postComment (GitHub tools)
+      → label: "ai-rec:close"
+      → comment: "Closing: namespace active but no inbound traffic for 2d"</code></pre>
+
+  <h2>4. K8s Data Shaping — The Token Budget Rule</h2>
+  <p>Passing raw K8s data to the LLM is the most common mistake. It overflows context and produces garbage:</p>
+  <pre><code>// ❌ 50,000 tokens — LLM loses focus, garbage output
+const pods = await ctx.tools.kubernetes.listPods({ namespace, limit: 500 });
+const prompt = `Pods: ${JSON.stringify(pods)}`;
+
+// ✅ ~200 tokens — LLM gets exactly what it needs
+const pods = await ctx.tools.kubernetes.listPods({ namespace, limit: 500 });
+const summary = {
+  total: pods.length,
+  running:     pods.filter(p => p.phase === "Running").length,
+  crashLoop:   pods.filter(p => p.phase === "CrashLoopBackOff").length,
+  pending:     pods.filter(p => p.phase === "Pending").length,
+  highRestarts: pods.filter(p => p.restartCount > 5).map(p => p.name)
+};
+const prompt = `Namespace health: ${JSON.stringify(summary)}`;</code></pre>
+
+  <div class="callout callout-warn">
+    <strong>⚠️ K8s Default Limit Is 50</strong>
+    <code>listPods()</code> defaults to 50 pods. For namespaces with 100+ pods, you'll miss CrashLooping ones. Always set <code>limit: 500</code> explicitly. This was the cause of missed pods in production analysis.
+  </div>
+
+  <h2>5. Prometheus Offset — The Right Window</h2>
+  <pre><code>// ❌ Offset = issue age — wrong question
+// "Was there traffic 60 days ago?" ← not what you want to know
+
+// ✅ Offset = recent window — right question
+// "Is there traffic TODAY?" ← what tells you if it's still active
+const offsetDays = Math.min(issue.ageDays, MAX_PROMETHEUS_OFFSET_DAYS);
+// MAX_PROMETHEUS_OFFSET_DAYS = 2  ← configurable
+
+const query = `rate(http_requests_total{namespace="${namespace}"}[${offsetDays}d])`;
+const result = await ctx.tools.prometheus.query({ query });
+// result.value = 0.0 → no traffic in last 2 days → moderate close signal</code></pre>
+
+  <h2>6. Signal Weighting — Tell the LLM Explicitly</h2>
+  <pre><code>// Don't let the LLM decide signal importance — tell it
+const classificationPrompt = `
+Classify this GitHub issue. Use ONLY the signals below.
+
+SIGNALS (ranked by strength):
+1. STRONG CLOSE: namespace does not exist in K8s → recommend close
+2. STRONG KEEP:  pod restarts > 10 in last 24h → recommend escalate
+3. MODERATE:     no Prometheus traffic in last 2 days → lean close, check restarts
+4. WEAK:         issue age > 60 days → weak close signal, needs corroboration
+
+Data:
+- namespaceExists: ${namespaceExists}
+- podRestarts: ${podRestarts}
+- prometheusTraffic: ${traffic}
+- issueDays: ${issue.ageDays}
+
+Return JSON: {"decision":"close|keep-open|escalate","reason":"one sentence"}
+`;</code></pre>
+
+  <h2>🧠 Quiz</h2>
+  <div class="quiz" data-quiz="l7-q1">
+    <h3>AIOps Patterns</h3>
+    <div class="quiz-question" data-answer="c" data-explanation="Extract a summary (counts by status + high-restart pod names) before passing to LLM. Raw JSON for 500 pods is 50,000+ tokens — it overflows context and produces garbage. The summary is ~200 tokens and contains all the signal the LLM needs.">
+      <p>1. You have 500 Kubernetes pods to pass to an LLM for health analysis. Right approach?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="l7q1" value="a"> Pass all 500 pods as raw JSON — the LLM can handle large context</label>
+        <label><input type="radio" name="l7q1" value="b"> Pass only the first 10 pods — statistically representative</label>
+        <label><input type="radio" name="l7q1" value="c"> Extract a summary (status counts, high-restart pods) — discard raw noise</label>
+        <label><input type="radio" name="l7q1" value="d"> Run a separate LLM call per pod — 500 small calls</label>
+      </div><div class="quiz-feedback"></div>
+    </div>
+    <div class="quiz-question" data-answer="b" data-explanation="Use min(issueAge, 2d) → 2 days. You want to know if the service is still active NOW, not 60 days ago. MAX_PROMETHEUS_OFFSET_DAYS=2 is a configurable cap. For a 60-day-old issue, the last 2 days of traffic tells you everything.">
+      <p>2. An issue is 60 days old. What Prometheus offset to check if service is still active?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="l7q2" value="a"> 60d — match the full age of the issue</label>
+        <label><input type="radio" name="l7q2" value="b"> 2d — check current state (last 2 days)</label>
+        <label><input type="radio" name="l7q2" value="c"> 7d — one week is a good general window</label>
+        <label><input type="radio" name="l7q2" value="d"> 1h — shorter windows are more accurate</label>
+      </div><div class="quiz-feedback"></div>
+    </div>
+    <div class="quiz-question" data-answer="d" data-explanation="Namespace gone = service was deleted = strong close signal. The router should skip K8s cluster analysis and Prometheus — these are expensive calls and both return nothing useful if the namespace doesn't exist.">
+      <p>3. Issue's namespace no longer exists in K8s. What should the router do?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="l7q3" value="a"> Continue normally — the LLM will figure it out</label>
+        <label><input type="radio" name="l7q3" value="b"> Immediately close the issue without further analysis</label>
+        <label><input type="radio" name="l7q3" value="c"> Query Prometheus anyway — metrics persist after namespace deletion</label>
+        <label><input type="radio" name="l7q3" value="d"> Skip K8s and Prometheus stages — route directly to classification</label>
+      </div><div class="quiz-feedback"></div>
+    </div>
+    <div class="quiz-question" data-answer="a" data-explanation="Namespace gone = definitive close signal (service was deleted). Pod CrashLoopBackOff = strongest keep-open/escalate signal. Issue age alone is weak. Prometheus traffic is moderate. Always give the LLM explicit weightings — don't let it decide importance.">
+      <p>4. Rank from strongest to weakest: (A) namespace gone, (B) age &gt; 60 days, (C) pod crash-looping, (D) no Prometheus traffic</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="l7q4" value="a"> C (crash) = A (gone) &gt; D (traffic) &gt; B (age)</label>
+        <label><input type="radio" name="l7q4" value="b"> B (age) &gt; A (gone) &gt; C (crash) &gt; D (traffic)</label>
+        <label><input type="radio" name="l7q4" value="c"> D (traffic) &gt; C (crash) &gt; B (age) &gt; A (gone)</label>
+        <label><input type="radio" name="l7q4" value="d"> All signals are equal — the LLM decides importance</label>
+      </div><div class="quiz-feedback"></div>
+    </div>
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('l7-q1')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('l7-q1')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="l7-q1-score"></div>
+
+  <div class="callout callout-tip">
+    <strong>💬 Ask your teacher!</strong>
+    Got a DevOps pain point that could use an AI agent? Let's sketch the signal chain together.
+  </div>
+  <nav class="lesson-nav">
+    <a href="0006-ai-agent-testing.html">← Lesson 6: AI Agent Testing</a>
+    <a href="0008-agent-infrastructure.html">Lesson 8: Agent Infrastructure →</a>
+  </nav>
+</div></body></html>

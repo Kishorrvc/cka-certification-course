@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 2 — Agentic AI Concepts | AI Engineer Course</title>
+  <link rel="stylesheet" href="../assets/style.css">
+  <script src="../assets/quiz.js" defer></script>
+  <style>
+    /* ── Three-column compare ── */
+    .three-col { display:grid; grid-template-columns:1fr 1fr 1fr; gap:1rem; margin:1rem 0 1.5rem; }
+    .compare-card { border:1px solid var(--border); border-radius:8px; padding:1rem; font-size:.88rem; }
+    .compare-card h4 { margin:0 0 .5rem; font-size:.9rem; }
+    .compare-card ul { margin:.3rem 0 0 1.1rem; }
+    .compare-card li { margin-bottom:.25rem; }
+    .card-world  { border-top:4px solid #3b82f6; }
+    .card-others { border-top:4px solid #f59e0b; }
+    .card-us     { border-top:4px solid #7c3aed; }
+
+    /* ── Confidence ladder ── */
+    .ladder { counter-reset:step; }
+    .ladder-step { display:flex; gap:1rem; margin:.6rem 0; align-items:flex-start; }
+    .ladder-step::before {
+      counter-increment:step;
+      content:counter(step);
+      background:var(--accent); color:white;
+      font-weight:700; font-size:.85rem;
+      min-width:1.8rem; height:1.8rem;
+      border-radius:50%; display:flex; align-items:center; justify-content:center;
+      flex-shrink:0; margin-top:.1rem;
+    }
+
+    /* ── Tab switcher ── */
+    .tabs { display:flex; gap:.4rem; margin-bottom:-.5rem; flex-wrap:wrap; }
+    .tab-btn { padding:.4rem 1rem; border:1px solid var(--border); border-bottom:none;
+               border-radius:6px 6px 0 0; cursor:pointer; font-size:.85rem;
+               background:var(--border); color:var(--muted); font-weight:600; }
+    .tab-btn.active { background:var(--accent); color:white; border-color:var(--accent); }
+    .tab-panel { display:none; border:1px solid var(--border); border-radius:0 8px 8px 8px;
+                 padding:1rem 1.2rem; background:white; }
+    .tab-panel.active { display:block; }
+    .tab-panel pre { margin:.5rem 0; }
+
+    @media(max-width:640px) {
+      .three-col { grid-template-columns:1fr; }
+    }
+  </style>
+</head>
+<body><div class="page">
+
+  <header class="lesson-header">
+    <div class="breadcrumb"><a href="../index.html">⚡ AI Engineer Course</a> › Agents</div>
+    <h1>Agentic AI — Concepts &amp; Patterns</h1>
+    <div class="meta">
+      <span>📘 Lesson 2 of 8</span><span>⏱ ~35 min</span><span>🎯 Domain: Agents</span>
+    </div>
+  </header>
+  <div class="progress-bar"><div class="progress-bar-fill" style="width:25%"></div></div>
+
+  <!-- ── CONFIDENCE LADDER ── -->
+  <div class="callout callout-info">
+    <strong>🎯 Confidence Ladder — by end of this lesson you can:</strong>
+    <div class="ladder" style="margin-top:.6rem">
+      <div class="ladder-step">Draw the anatomy of any AI agent from memory (LLM + tools + pipeline)</div>
+      <div class="ladder-step">Name the 3 node types and pick the right one given a task description</div>
+      <div class="ladder-step">Trace how state flows through a 4-node pipeline step by step</div>
+      <div class="ladder-step">Explain why fan-out convergence fails and how to fix it</div>
+      <div class="ladder-step">Compare LangGraph vs PocketFlow vs Marjory/Oyster — pros and cons of each</div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════
+       SECTION 1 — BIG PICTURE
+  ══════════════════════════════════════════ -->
+  <h2>1. The Big Picture — What Problem Are We Solving?</h2>
+
+  <p>Before agents existed, automating a complex DevOps task looked like this:</p>
+  <pre><code>// Old way: One big script. Fragile. No reasoning.
+const issues = await github.list({ label: "stale" });
+for (const issue of issues) {
+  if (issue.age > 30) {
+    await github.close(issue.id);    // ← blind close! no context, no judgment
+  }
+}</code></pre>
+
+  <p>The problem: a 30-day-old issue might still be <em>actively broken</em> in production. The script doesn't know. It can't check Kubernetes. It can't read the issue body. It just runs rules.</p>
+
+  <p><strong>An agent solves this by adding judgment:</strong></p>
+  <pre><code>// Agent way: fetch → understand context → check reality → decide
+issue.title + body           → LLM: "what namespace/cluster does this affect?"
+namespace                    → K8s: "is it still running?"
+k8s health + issue age       → LLM: "close it, keep it, or escalate?"
+decision                     → GitHub: apply label + comment</code></pre>
+
+  <p>The LLM brings language understanding and judgment. The pipeline brings structure and reliability. Tools bring real-world data. <strong>Remove any one and you're back to a dumb script or a chatbot.</strong></p>
+
+  <!-- ══════════════════════════════════════════
+       SECTION 2 — ALTERNATIVES
+  ══════════════════════════════════════════ -->
+  <h2>2. Alternatives — The Agent Framework Landscape</h2>
+  <p>There are many frameworks to build agents. Here's how the main ones compare, with examples from your own code:</p>
+
+  <div class="three-col">
+    <div class="compare-card card-world">
+      <h4>🌍 PocketFlow (Python)</h4>
+      <ul>
+        <li>Minimal — ~200 lines</li>
+        <li>Node = class with <code>prep / exec / post</code></li>
+        <li>You used it in <strong>Security Manager (hackathon)</strong></li>
+        <li>✅ Fast to start, zero magic</li>
+        <li>❌ No built-in state management</li>
+        <li>❌ Not enterprise-ready</li>
+      </ul>
+    </div>
+    <div class="compare-card card-others">
+      <h4>🔶 LangGraph (Python/JS)</h4>
+      <ul>
+        <li>Graph of nodes + edges</li>
+        <li>Typed state, checkpointing</li>
+        <li>Industry standard (most tutorials)</li>
+        <li>✅ Mature, well-documented</li>
+        <li>✅ Human-in-the-loop built in</li>
+        <li>❌ Complex for simple tasks</li>
+      </ul>
+    </div>
+    <div class="compare-card card-us">
+      <h4>⚡ Oyster/Marjory (TypeScript)</h4>
+      <ul>
+        <li>LangGraph under the hood</li>
+        <li>Nodes compile → WASM</li>
+        <li>Config-driven (no boilerplate)</li>
+        <li>✅ Enterprise: multi-tenant, audit, secrets</li>
+        <li>✅ All SAP tools pre-wired</li>
+        <li>❌ SAP-only deployment</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab-btn active" onclick="showTab('pf','tab-fw')">PocketFlow (your hackathon)</button>
+    <button class="tab-btn" onclick="showTab('lg','tab-fw')">LangGraph (Python)</button>
+    <button class="tab-btn" onclick="showTab('oy','tab-fw')">Oyster/Marjory (your day job)</button>
+  </div>
+  <div id="tab-fw">
+    <div class="tab-panel active" id="pf-panel">
+      <strong>PocketFlow — the security scanner node (your actual hackathon code)</strong>
+      <pre><code># From security-manager/backend/nodes/scanner.py
+from pocketflow import AsyncNode
+
+class ScannerNode(AsyncNode):
+    async def prep_async(self, shared):
+        return shared.get("repo_path")        # read from shared state
+
+    async def exec_async(self, repo_path):
+        result = subprocess.run(["semgrep", "--json", repo_path], ...)
+        return parse_vulnerabilities(result)   # actual work
+
+    async def post_async(self, shared, prep_res, exec_res):
+        shared["vulnerabilities"] = exec_res  # write back to state
+        return "default"                       # route name</code></pre>
+    </div>
+    <div class="tab-panel" id="lg-panel">
+      <strong>LangGraph — same idea, explicit graph with typed state</strong>
+      <pre><code># Python LangGraph equivalent
+from langgraph.graph import StateGraph
+from typing import TypedDict
+
+class ScanState(TypedDict):
+    repo_path: str
+    vulnerabilities: list
+
+def scanner_node(state: ScanState) -> ScanState:
+    result = subprocess.run(["semgrep", "--json", state["repo_path"]], ...)
+    return {"vulnerabilities": parse_vulnerabilities(result)}
+
+graph = StateGraph(ScanState)
+graph.add_node("scanner", scanner_node)
+graph.add_edge("scanner", "classifier")
+app = graph.compile()</code></pre>
+    </div>
+    <div class="tab-panel" id="oy-panel">
+      <strong>Oyster/Marjory — TypeScript, config-driven, compiles to WASM</strong>
+      <pre><code>// From cluster-issues-relevance-analyzer (your production agent)
+import { type GraphExtension } from "@sap/oyster-sdk-js";
+
+export const extension: GraphExtension = async (graph, ctx) => {
+  graph.addNode("fetchIssues", async (state) => {
+    // ctx.tools are pre-wired — no setup needed
+    const issues = await ctx.tools.github.searchIssues({ query: "is:open" });
+    return { issues };
+  });
+
+  graph.addNode("classifyIssue", async (state) => {
+    const result = await ctx.chatCompletion({ messages: [{
+      role: "user",
+      content: `Classify: ${state.issues[state.currentIndex].title}`
+    }]});
+    return { recommendation: result.content };
+  });
+
+  graph.addEdge("fetchIssues", "classifyIssue");
+};</code></pre>
+    </div>
+  </div>
+
+  <div class="callout callout-tip" style="margin-top:1.2rem">
+    <strong>💡 Key Insight</strong>
+    The <em>concepts</em> are identical across all three: nodes, state, edges, tools. Only the syntax and deployment model differ. Learn the concepts once — apply them anywhere.
+  </div>
+
+  <!-- ══════════════════════════════════════════
+       SECTION 3 — THE 3 NODE TYPES
+  ══════════════════════════════════════════ -->
+  <h2>3. The 3 Node Types — With Independent Example First</h2>
+
+  <p>Think of a node like a function in a program. It takes input (from state), does one job, returns output (back to state). There are only 3 kinds:</p>
+
+  <table>
+    <thead><tr><th>Type</th><th>Job</th><th>Calls LLM?</th><th>Calls API?</th></tr></thead>
+    <tbody>
+      <tr><td><strong>ACTION</strong></td><td>Run code — fetch, transform, write</td><td>❌ Never</td><td>✅ Always</td></tr>
+      <tr><td><strong>LLM</strong></td><td>Understand, classify, reason</td><td>✅ Always</td><td>❌ Never</td></tr>
+      <tr><td><strong>ROUTER</strong></td><td>Branch — which path next?</td><td>❌ Never</td><td>❌ Never</td></tr>
+    </tbody>
+  </table>
+
+  <p><strong>Independent example first</strong> — imagine a simple weather app agent:</p>
+  <pre><code>// ACTION: fetch weather data (pure API call, no AI)
+async function getWeather(state) {
+  const data = await fetch(`https://api.weather.com/${state.city}`);
+  return { weather: await data.json() };
+}
+
+// LLM: interpret and advise (pure AI reasoning, no API)
+async function advise(state) {
+  const response = await llm.chat(`
+    Weather: ${state.weather.description}, ${state.weather.temp}°C
+    Should I bring an umbrella today? Give a one-line answer.
+  `);
+  return { advice: response };
+}
+
+// ROUTER: branch based on data already in state (no AI, no API)
+function routeByCondition(state) {
+  if (state.weather.wind > 80) return "storm-warning";   // → different node
+  return "normal";                                         // → standard node
+}</code></pre>
+
+  <p><strong>Now how we do it in production</strong> — the issue triage agent, same 3 types:</p>
+  <pre><code>// ACTION: fetch stale GitHub issues
+async function fetchIssues(ctx) {
+  const issues = await ctx.tools.github.searchIssues({
+    query: "is:open label:workstream:cluster updated:<30d"
+  });
+  return { issues };
+}
+
+// LLM: extract namespace/cluster from issue title+body
+async function extractContext(ctx) {
+  const result = await ctx.chatCompletion({ messages: [{ role:"user",
+    content: `Extract namespace and cluster from: ${ctx.state.issue.title}\n${ctx.state.issue.body}
+    Return JSON: {"namespace":"...","cluster":"..."}`
+  }]});
+  return { issueContext: JSON.parse(result.content) };
+}
+
+// ROUTER: skip K8s query if namespace is already gone
+function routeAfterNamespaceCheck(state) {
+  if (!state.namespaceExists) return "skip-to-summary";  // ← saves expensive K8s call
+  return "analyze-cluster";
+}</code></pre>
+
+  <div class="callout callout-warn">
+    <strong>⚠️ Common Mistake</strong>
+    Putting API calls inside an LLM node, or LLM calls inside a ROUTER node. Keep them pure — it makes testing trivial. An ACTION node test never needs to mock the LLM. An LLM node test never needs a live API.
+  </div>
+
+  <!-- ══════════════════════════════════════════
+       SECTION 4 — STATE (walk-through)
+  ══════════════════════════════════════════ -->
+  <h2>4. State — Walk Through a Real Pipeline</h2>
+  <p>State is the shared memory that flows through every node. Watch it grow in the issue triage agent:</p>
+
+  <pre><code>// ── START ──
+state = { userMessage: "triage stale issues in cluster-workstream" }
+
+// ── After fetchIssues (ACTION) ──
+state = {
+  userMessage: "...",
+  issues: [
+    { id: 101, title: "pods not starting in pay-svc", age: 45 },
+    { id: 102, title: "namespace cco-dev is broken",  age: 12 },
+    // ...48 more
+  ]
+}
+
+// ── After extractContext (LLM) — for issue 101 ──
+state = {
+  ...previous,
+  issueContext: { namespace: "pay-svc", cluster: "prod-eu10" }
+}
+
+// ── After checkNamespace (ACTION) ──
+state = {
+  ...previous,
+  namespaceExists: false     // ← K8s says this namespace is gone!
+}
+
+// ── After routeAfterNamespaceCheck (ROUTER) ──
+// → routes to "skip-to-summary" because namespaceExists = false
+
+// ── After classifyIssue (LLM) ──
+state = {
+  ...previous,
+  recommendation: "close",
+  reason: "Namespace pay-svc no longer exists in prod-eu10"
+}
+
+// ── After applyLabel (ACTION) ──
+state = {
+  ...previous,
+  labelApplied: "ai-rec:close",
+  commentPosted: true
+}</code></pre>
+
+  <!-- ══════════════════════════════════════════
+       SECTION 5 — FAN-OUT (the hard part)
+  ══════════════════════════════════════════ -->
+  <h2>5. Fan-Out — The Hard Part (with real bug)</h2>
+
+  <p>Fan-out = running the same logic on many items in parallel. Looks simple. Has one notorious trap:</p>
+
+  <pre><code>// ✅ What you WANT — 50 issues → 50 results
+state.issues (50 items)
+  → branch 1: analyzeIssue(issues[0])  → result[0]
+  → branch 2: analyzeIssue(issues[1])  → result[1]
+  → ...
+  → branch 50: analyzeIssue(issues[49]) → result[49]
+  → merge → state.results = [50 items]</code></pre>
+
+  <pre><code>// ❌ What ACTUALLY HAPPENS with naive reducer
+// LangGraph's default reducer on arrays: REPLACE not APPEND
+// Branch 49 finishes last → it replaces all previous → state.results = [1 item]</code></pre>
+
+  <div class="callout callout-danger">
+    <strong>🐛 This happened in production</strong>
+    The issue triage agent ran fan-out on 50 issues. Only 1 label was applied. The other 49 were silently dropped. Root cause: the LangGraph default reducer replaced the array on each branch completion instead of appending.
+  </div>
+
+  <p><strong>Fix: use a sequential loop inside a single ACTION node</strong> — simpler, predictable, easier to test:</p>
+  <pre><code>// ✅ Safe pattern — sequential loop in one node
+async function analyzeAllIssues(ctx) {
+  const results = [];
+  for (const issue of ctx.state.issues) {
+    const result = await analyzeOneIssue(ctx, issue);  // LLM call per issue
+    results.push(result);
+  }
+  return { classifications: results };  // guaranteed: same count as input
+}</code></pre>
+
+  <!-- ══════════════════════════════════════════
+       SECTION 6 — WHEN TO USE WHAT
+  ══════════════════════════════════════════ -->
+  <h2>6. Graph Agent vs Plain LLM Call — Decision Guide</h2>
+
+  <table>
+    <thead><tr><th>Your task needs…</th><th>Use</th><th>Why</th></tr></thead>
+    <tbody>
+      <tr><td>One question → one answer</td><td>Plain <code>chatCompletion()</code></td><td>No pipeline needed</td></tr>
+      <tr><td>Fetch data → then ask LLM</td><td>2-node pipeline (ACTION → LLM)</td><td>Minimal but structured</td></tr>
+      <tr><td>Multiple APIs + conditional logic</td><td>Graph agent (3–6 nodes)</td><td>State management matters</td></tr>
+      <tr><td>Parallel work on many items</td><td>Graph agent + sequential loop</td><td>Fan-out convergence is risky</td></tr>
+      <tr><td>Sub-tasks that are themselves agents</td><td>Multi-agent (Lesson 5)</td><td>Delegation pattern</td></tr>
+    </tbody>
+  </table>
+
+  <!-- ══════════════════════════════════════════
+       QUIZ
+  ══════════════════════════════════════════ -->
+  <h2>🧠 Quiz</h2>
+  <div class="quiz" data-quiz="l2-q1">
+    <h3>Concepts Check</h3>
+
+    <div class="quiz-question" data-answer="b" data-explanation="PocketFlow uses prep/exec/post methods. LangGraph uses typed state + explicit graph edges. Oyster/Marjory uses TypeScript nodes that compile to WASM with pre-wired SAP tools. The underlying concept (node + state + edge) is identical across all three.">
+      <p>1. You used PocketFlow in the hackathon and LangGraph+Oyster at work. What is the main difference?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="l2q1" value="a"> PocketFlow uses an LLM for routing; LangGraph uses code</label>
+        <label><input type="radio" name="l2q1" value="b"> Syntax and deployment model differ — the core concepts (node, state, edge) are identical</label>
+        <label><input type="radio" name="l2q1" value="c"> PocketFlow supports parallel execution; LangGraph does not</label>
+        <label><input type="radio" name="l2q1" value="d"> LangGraph requires a database; PocketFlow runs entirely in memory</label>
+      </div><div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c" data-explanation="A ROUTER node reads state and returns a route name — pure branching logic. No LLM, no API. Calling the LLM to make routing decisions is expensive and non-deterministic. If the data is already in state, a simple if/else ROUTER is correct.">
+      <p>2. Your state has <code>namespaceExists: false</code>. The next step should skip K8s analysis. Which node type?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="l2q2" value="a"> LLM node — ask the LLM "should I skip K8s analysis?"</label>
+        <label><input type="radio" name="l2q2" value="b"> ACTION node — call K8s API anyway to double-check</label>
+        <label><input type="radio" name="l2q2" value="c"> ROUTER node — read namespaceExists from state, return route name</label>
+        <label><input type="radio" name="l2q2" value="d"> Another ACTION node to delete the false value and re-fetch</label>
+      </div><div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d" data-explanation="The default LangGraph reducer replaces the state array on each parallel branch completion — the last branch to finish wins, discarding all others. This happened in production: 50 issues analysed, only 1 result. Fix: sequential loop inside one ACTION node.">
+      <p>3. You run 50 issues in parallel (fan-out) but only get 1 result. What happened?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="l2q3" value="a"> The LLM rate-limited 49 of the calls</label>
+        <label><input type="radio" name="l2q3" value="b"> Parallel execution is not supported — it ran all 50 sequentially and kept the last</label>
+        <label><input type="radio" name="l2q3" value="c"> The first branch returned and cancelled the remaining 49</label>
+        <label><input type="radio" name="l2q3" value="d"> The default reducer replaced the results array on each branch — last write wins</label>
+      </div><div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="a" data-explanation="Keeping node types pure is what makes them independently testable. An ACTION node test never needs to mock the LLM. An LLM node test never needs a live API. A ROUTER test just checks which string it returns.">
+      <p>4. Why should ACTION nodes never call the LLM, and LLM nodes never call APIs?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="l2q4" value="a"> Separation of concerns — each type is independently testable without mocking the other</label>
+        <label><input type="radio" name="l2q4" value="b"> Performance — mixing them causes the pipeline to run sequentially instead of in parallel</label>
+        <label><input type="radio" name="l2q4" value="c"> The platform enforces this — Oyster will reject nodes that mix types</label>
+        <label><input type="radio" name="l2q4" value="d"> LLM nodes don't have access to the ctx.tools object</label>
+      </div><div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="b" data-explanation="State is the shared memory between nodes. Node A writes to state. Node B reads from state. Nodes never call each other directly. This is what makes nodes independently testable — you can inject any state and test one node in isolation.">
+      <p>5. Node A produces a list of issues. Node C needs it. How does C get it?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="l2q5" value="a"> Node A passes its return value directly to C as a function argument</label>
+        <label><input type="radio" name="l2q5" value="b"> Node A writes to state; Node C reads from state</label>
+        <label><input type="radio" name="l2q5" value="c"> There's a message queue between every pair of nodes</label>
+        <label><input type="radio" name="l2q5" value="d"> Node A registers a callback that Node C polls</label>
+      </div><div class="quiz-feedback"></div>
+    </div>
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('l2-q1')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('l2-q1')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="l2-q1-score"></div>
+
+  <div class="callout callout-tip">
+    <strong>💬 Ask your teacher!</strong>
+    Draw the pipeline for a task you want to automate. We'll identify every node type together.
+  </div>
+
+  <nav class="lesson-nav">
+    <a href="0001-llm-and-ai-foundations.html">← Lesson 1: LLM Foundations</a>
+    <a href="0003-graph-based-pipelines.html">Lesson 3: Graph Pipelines →</a>
+  </nav>
+</div>
+
+<script>
+function showTab(id, groupId) {
+  const group = document.getElementById(groupId);
+  group.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  group.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById(id + '-panel').classList.add('active');
+  event.target.classList.add('active');
+}
+</script>
+</body></html>

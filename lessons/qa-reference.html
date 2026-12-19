@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Q&amp;A Reference | AI Engineer Course</title>
+  <link rel="stylesheet" href="../assets/style.css">
+  <style>
+    .qa-section { margin: 2rem 0; }
+    .qa-item { border: 1px solid var(--border); border-radius: 8px; margin: .6rem 0; overflow: hidden; }
+    .qa-q { padding: .8rem 1.1rem; cursor: pointer; display: flex; justify-content: space-between;
+            align-items: center; font-weight: 600; font-size: .95rem; background: white;
+            user-select: none; }
+    .qa-q:hover { background: var(--accent-light); }
+    .qa-q.open { background: var(--accent); color: white; }
+    .toggle { font-size: 1.2rem; font-weight: 300; flex-shrink: 0; margin-left: 1rem; }
+    .qa-a { display: none; padding: .9rem 1.1rem 1rem; font-size: .9rem;
+            border-top: 1px solid var(--border); line-height: 1.65; }
+    .qa-a.open { display: block; }
+    .qa-a pre { margin: .5rem 0; font-size: .82rem; }
+    .lesson-tag { font-size: .72rem; background: var(--accent-light); color: var(--accent);
+                  padding: .15em .6em; border-radius: 3px; margin-right: .5rem; font-weight: 700; }
+    .qa-q.open .lesson-tag { background: rgba(255,255,255,.25); color: white; }
+    h2 { margin-top: 2.5rem; }
+  </style>
+</head>
+<body><div class="page">
+
+  <header class="lesson-header">
+    <div class="breadcrumb"><a href="../index.html">⚡ AI Engineer Course</a></div>
+    <h1>❓ Q&amp;A Quick Reference</h1>
+    <div class="meta"><span>All concepts from all 8 lessons — click to expand</span></div>
+  </header>
+
+  <!-- ── FOUNDATIONS ── -->
+  <h2>🧠 LLM &amp; AI Foundations</h2>
+  <div class="qa-section">
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L1</span> What is hallucination and why does it happen?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        An LLM generates text by predicting the next most likely token. When asked for specific internal data (e.g. "who owns namespace X?") that wasn't in its training data, it generates a <strong>plausible-sounding but fabricated answer</strong>. Fix: always provide the data via a tool call and add explicit "NEVER answer from memory" rules.
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L1</span> What temperature should I use for structured extraction vs creative tasks?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        <strong>0.0</strong> for structured extraction, classification, JSON output — deterministic.<br>
+        <strong>0.2–0.5</strong> for analysis and summaries — slightly varied but reliable.<br>
+        <strong>0.7–1.0</strong> for creative writing, brainstorming — intentionally varied.<br>
+        Rule: agent nodes doing structured work → always use 0 or near-0.
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L1</span> How many tokens is a typical Kubernetes log file?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        ~4 characters per token. A 500-line log file (~5 chars/line avg) ≈ <strong>600–700 tokens</strong>. A full 2,000-line log ≈ 2,500 tokens. Always truncate before passing to LLM nodes.
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ── AGENTS ── -->
+  <h2>🤖 Agentic Concepts</h2>
+  <div class="qa-section">
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L2</span> What are the three node types and when do I use each?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        <strong>ACTION node</strong> — runs code (API calls, data transforms). No LLM.<br>
+        <strong>LLM node</strong> — calls the LLM. Reads state, sends prompt, writes response back to state.<br>
+        <strong>ROUTER node</strong> — reads state and decides which path to take. No LLM, no API calls — pure branching logic.
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L2</span> Why did my fan-out return only 1 result instead of 5?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        The reducer merges parallel branches by picking one result, not appending all. Fix: use a <strong>sequential loop inside a single node</strong>, or implement an explicit array-append reducer:
+        <pre><code>// Sequential loop (safe)
+for (const issue of issues) {
+  const result = await analyzeIssue(ctx, issue);
+  ctx.state.classifications.push(result);
+}</code></pre>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ── PIPELINES ── -->
+  <h2>🏗️ Graph Pipelines &amp; WASM</h2>
+  <div class="qa-section">
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L3</span> My agent crashes with 'module not found' for js-yaml after WASM compile. Fix?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        WASM cannot use native Node modules. Provide a shim and alias it in esbuild:
+        <pre><code>// esbuild flag:
+--alias:js-yaml=./build/js-yaml-shim.js</code></pre>
+        The shim is a pure-JS replacement that esbuild can bundle into the WASM artifact.
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L3</span> What is the WASM_BUILD stamp and why does it matter?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        A string in <code>types.ts</code> stamped with the git SHA + timestamp before every compile. Every node logs it on startup. In production, you can see exactly which code version is running — not just a node name. Without it, debugging is guesswork.
+        <pre><code>export const WASM_BUILD = "a4f7c2b 2026-10-19 14:32:11 +0530";</code></pre>
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L3</span> What does getAgentConfig&lt;T&gt;() give me over hardcoded constants?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        Config values can be changed at runtime <strong>without recompiling and redeploying WASM</strong>. Update the config in the platform, next agent run picks it up. Hardcoded constants require a full build → compile → tag → deploy cycle.
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ── PROMPTS ── -->
+  <h2>✍️ Prompt Engineering</h2>
+  <div class="qa-section">
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L4</span> LLM carries cluster from query 1 into query 2. How to fix?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        Two fixes — both needed:<br>
+        <strong>Code:</strong> Reset state between queries — wipe issueContext after delegation completes.<br>
+        <strong>Prompt:</strong> Add rule: <em>"Each query is fully independent — do not carry forward any context from previous queries."</em>
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L4</span> JSON.parse() fails because LLM returned ```json{...}```. Fix?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        Strip markdown fences before parsing:
+        <pre><code>const clean = result.content
+  .replace(/```json\n?/g, '')
+  .replace(/```/g, '')
+  .trim();
+const parsed = JSON.parse(clean);</code></pre>
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L4</span> Verbose 400-word prompt keeps failing. What to try first?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        <strong>Reduce the prompt to core rules only.</strong> Verbose prompts eat context, introduce contradictions, and confuse the model. A 40-word focused prompt often outperforms a 400-word one for structured tasks. Cut every word that doesn't directly change the output.
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ── MULTI-AGENT ── -->
+  <h2>🤝 Multi-Agent Orchestration</h2>
+  <div class="qa-section">
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L5</span> Sub-agent invocation returns HTTP 400. Why?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        Inline sub-agent invocation inside an ACTION node is not supported on some platforms. Use <code>addSubagentNode()</code> in extension.ts instead — this is the platform-safe pattern:
+        <pre><code>graph.addSubagentNode({
+  name: "analyzeCluster",
+  agentRef: "bundled/kubernetes-agent",
+  messageBuilder: (state) => `Analyse ${state.namespace} on ${state.cluster}`
+});</code></pre>
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L5</span> graph.yaml has agentName but sub-agent is not found. Why?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        The platform requires <code>agentRef</code>, not <code>agentName</code>. Check your <code>generate-graph.ts</code> output — it must emit <code>agentRef</code>. If it emits <code>agentName</code>, patch the generator.
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L5</span> I'm passing https://my-cluster.com as cluster host — sub-agent fails. Why?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        The Kubernetes sub-agent expects a <strong>BTP destination name</strong>, not a URL. Remove the <code>https://</code> prefix — pass just the destination name: <code>my-cluster</code>.
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ── TESTING ── -->
+  <h2>🧪 Testing</h2>
+  <div class="qa-section">
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L6</span> What is MockPlatform and what does it replace?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        A test harness that replaces: live LLM API calls, live Kubernetes/GitHub/Prometheus tool calls, and the real platform context. You inject controlled mock responses and pre-populated state. Result: fast, deterministic, offline node tests.
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L6</span> Where should I test that all fan-out items converge correctly?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        <code>fanout.test.ts</code> — a dedicated test file for convergence. The key assertion: <code>expect(state.classifications).toHaveLength(5)</code> not <code>toHaveLength(1)</code>. Write this test <em>before</em> writing the fan-out code.
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ── AIOPS ── -->
+  <h2>⚙️ AIOps Patterns</h2>
+  <div class="qa-section">
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L7</span> K8s listPods only returns 50 pods. Why?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        The default Kubernetes API page size is 50. Set <code>limit: 500</code> explicitly:
+        <pre><code>const pods = await ctx.tools.kubernetes.listPods({ namespace, limit: 500 });</code></pre>
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L7</span> What Prometheus offset should I use for a 60-day-old issue?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        <code>min(issueAge, 2d)</code> → use <strong>2 days</strong>. You want to know if the service is still active <em>now</em>, not 60 days ago. Use <code>MAX_PROMETHEUS_OFFSET_DAYS</code> as a configurable cap.
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L7</span> What is the strongest signal to close a stale issue?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        <strong>Namespace no longer exists</strong> in Kubernetes — the service was deleted. This is a definitive close signal. Pod CrashLoopBackOff is the strongest keep-open signal. Issue age alone is a weak signal.
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ── INFRA ── -->
+  <h2>📦 Infrastructure &amp; Deployment</h2>
+  <div class="qa-section">
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L8</span> How do I release a new agent version to production?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        1. Build + test locally: <code>npm run build && npm test</code><br>
+        2. Tag the release: <code>git tag v0.1.4 && git push origin v0.1.4</code><br>
+        3. Bump ref in platform config repo: <code>ref: "v0.1.4"</code><br>
+        4. Platform pulls new WASM automatically.
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L8</span> What two Terraform resources does every new agent need?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        1. <strong>GitHub repository</strong> (<code>github-tf</code>) — where the agent code lives.<br>
+        2. <strong>Vault role</strong> (<code>vault-tf</code>) — grants the agent access to the secrets it needs (GitHub token, K8s credentials, etc.)
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L8</span> What is MCP and why does it matter?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        <strong>Model Context Protocol</strong> — a standard for exposing tools to LLM clients. Any client that supports MCP (Claude Desktop, Cursor, your own agent) can discover and call your tools. It's how you integrate enterprise Java/Python systems with modern AI tooling without custom SDKs.
+      </div>
+    </div>
+
+  </div>
+
+  <nav class="lesson-nav">
+    <a href="../index.html">← Course Home</a>
+    <a href="0001-llm-and-ai-foundations.html">Start from Lesson 1 →</a>
+  </nav>
+</div>
+
+<script>
+function toggle(el) {
+  const answer = el.nextElementSibling;
+  const isOpen = answer.classList.contains('open');
+  document.querySelectorAll('.qa-a').forEach(a => a.classList.remove('open'));
+  document.querySelectorAll('.qa-q').forEach(q => q.classList.remove('open'));
+  if (!isOpen) { answer.classList.add('open'); el.classList.add('open'); }
+}
+</script>
+</body></html>

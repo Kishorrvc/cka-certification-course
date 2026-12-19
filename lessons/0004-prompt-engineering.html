@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 4 — Prompt Engineering | AI Engineer Course</title>
+  <link rel="stylesheet" href="../assets/style.css">
+  <script src="../assets/quiz.js" defer></script>
+  <style>
+    .three-col { display:grid; grid-template-columns:1fr 1fr 1fr; gap:1rem; margin:1rem 0 1.5rem; }
+    .compare-card { border:1px solid var(--border); border-radius:8px; padding:1rem; font-size:.88rem; }
+    .compare-card h4 { margin:0 0 .5rem; font-size:.9rem; }
+    .compare-card ul { margin:.3rem 0 0 1.1rem; }
+    .compare-card li { margin-bottom:.25rem; }
+    .card-world  { border-top:4px solid #3b82f6; }
+    .card-others { border-top:4px solid #f59e0b; }
+    .card-us     { border-top:4px solid #7c3aed; }
+    .ladder { counter-reset:step; }
+    .ladder-step { display:flex; gap:1rem; margin:.6rem 0; align-items:flex-start; }
+    .ladder-step::before { counter-increment:step; content:counter(step); background:var(--accent); color:white; font-weight:700; font-size:.85rem; min-width:1.8rem; height:1.8rem; border-radius:50%; display:flex; align-items:center; justify-content:center; flex-shrink:0; margin-top:.1rem; }
+    .diff { display:grid; grid-template-columns:1fr 1fr; gap:1rem; margin:1rem 0 1.5rem; }
+    .diff-bad  { border:2px solid var(--danger); border-radius:8px; padding:.8rem 1rem; }
+    .diff-good { border:2px solid var(--success); border-radius:8px; padding:.8rem 1rem; }
+    .diff-label { font-size:.75rem; font-weight:700; text-transform:uppercase; margin-bottom:.4rem; }
+    .diff-bad .diff-label  { color:var(--danger); }
+    .diff-good .diff-label { color:var(--success); }
+    .diff pre { margin:.3rem 0 0; font-size:.8rem; }
+    @media(max-width:640px){ .three-col,.diff{ grid-template-columns:1fr; } }
+  </style>
+</head>
+<body><div class="page">
+
+  <header class="lesson-header">
+    <div class="breadcrumb"><a href="../index.html">⚡ AI Engineer Course</a> › Prompt Engineering</div>
+    <h1>LLM Prompt Engineering</h1>
+    <div class="meta"><span>📘 Lesson 4 of 8</span><span>⏱ ~35 min</span><span>🎯 Domain: Prompt Engineering</span></div>
+  </header>
+  <div class="progress-bar"><div class="progress-bar-fill" style="width:50%"></div></div>
+
+  <div class="callout callout-info">
+    <strong>🎯 Confidence Ladder — by end of this lesson you can:</strong>
+    <div class="ladder" style="margin-top:.6rem">
+      <div class="ladder-step">Write a grounded prompt that cannot hallucinate (data-in → answer-out)</div>
+      <div class="ladder-step">Strip markdown fences from LLM JSON responses without crashing</div>
+      <div class="ladder-step">Fix a "context carryover" bug where LLM remembers the wrong namespace</div>
+      <div class="ladder-step">Diagnose whether a bad LLM output is a prompt problem or a data problem</div>
+      <div class="ladder-step">Apply the "reduce then fix" strategy to improve a broken verbose prompt</div>
+    </div>
+  </div>
+
+  <!-- ══ BIG PICTURE ══ -->
+  <h2>1. The Big Picture — Why Prompt Engineering Exists</h2>
+  <p>An LLM is non-deterministic by nature — same prompt can give different outputs. Prompt engineering is the practice of <strong>constraining the LLM's output space</strong> so it reliably does one specific thing. For agents, "reliably" is non-negotiable — an issue triage agent that randomly sometimes closes active issues is worse than no agent.</p>
+  <p>Three things make a production agent prompt different from a chatbot prompt:</p>
+  <ul>
+    <li><strong>Grounding</strong> — data is injected into the prompt, not recalled from memory</li>
+    <li><strong>Output format</strong> — JSON only, no prose, no markdown fences</li>
+    <li><strong>Explicit rules</strong> — every edge case spelled out, nothing left to judgment</li>
+  </ul>
+
+  <!-- ══ ALTERNATIVES ══ -->
+  <h2>2. Prompt Engineering Approaches — Compared</h2>
+  <div class="three-col">
+    <div class="compare-card card-world">
+      <h4>🌍 Zero-Shot (simplest)</h4>
+      <ul>
+        <li>Just ask, no examples</li>
+        <li>"Classify this issue: ..."</li>
+        <li>✅ Fast to write</li>
+        <li>❌ Inconsistent output format</li>
+        <li>❌ Hallucinates on unknown data</li>
+      </ul>
+    </div>
+    <div class="compare-card card-others">
+      <h4>🔶 Few-Shot (industry standard)</h4>
+      <ul>
+        <li>Give 2-3 examples in the prompt</li>
+        <li>"Here are examples: [A→close, B→keep]"</li>
+        <li>✅ Much more consistent</li>
+        <li>✅ Useful for unusual formats</li>
+        <li>❌ Examples eat context window</li>
+      </ul>
+    </div>
+    <div class="compare-card card-us">
+      <h4>⚡ Grounded + Structured (our way)</h4>
+      <ul>
+        <li>Inject real data, demand JSON</li>
+        <li>Explicit rules per edge case</li>
+        <li>✅ Near-zero hallucination</li>
+        <li>✅ Parseable output every time</li>
+        <li>✅ Testable and reproducible</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- ══ HOW WE DO IT ══ -->
+  <h2>3. Grounding — Feed Data In, Get Facts Out</h2>
+  <p>Independent example first — a recipe agent:</p>
+  <pre><code>// ❌ Ungrounded — LLM recalls from training, may hallucinate
+"What is the calorie count of my dinner?"
+→ "Your dinner has approximately 450 calories"  ← fabricated
+
+// ✅ Grounded — data injected, LLM just processes it
+const ingredients = await fetchIngredients(mealId);  // real data
+`Ingredients: ${JSON.stringify(ingredients)}
+ Calculate total calories. Return JSON: {"total": N, "breakdown": [...]}`
+→ {"total": 612, "breakdown": [...]}  ← grounded in real data</code></pre>
+
+  <p>Now how we do it in production — namespace owner lookup:</p>
+  <pre><code>// ❌ Ungrounded — will hallucinate a team name
+"Who owns the namespace payment-svc?"
+
+// ✅ Grounded — inject real K8s data first
+const projectCR = await ctx.tools.kubernetes.getResource({
+  kind: "ProjectCR", namespace: "payment-svc"
+});
+
+`Namespace metadata: ${JSON.stringify(projectCR)}
+ Extract the owner team and contact from this data.
+ Return JSON: {"team":"...","contact":"..."}
+ NEVER answer from memory — only use data above.`</code></pre>
+
+  <div class="callout callout-tip">
+    <strong>💡 "NEVER answer from memory" rule</strong>
+    Adding this explicit instruction significantly reduces hallucination on internal data. The LLM still has training data about generic K8s — you must tell it explicitly to ignore that.
+  </div>
+
+  <h2>4. JSON Extraction — The Right Way</h2>
+  <p>LLMs often wrap JSON in markdown fences. <code>JSON.parse()</code> will crash on this:</p>
+  <pre><code>// LLM returns this (looks valid, isn't):
+"```json\n{\"namespace\":\"payment-svc\"}\n```"
+
+// JSON.parse() throws: Unexpected token `
+JSON.parse(result.content);  // ❌ crashes</code></pre>
+
+  <div class="diff">
+    <div class="diff-bad">
+      <div class="diff-label">❌ Fragile</div>
+      <pre><code>const data = JSON.parse(result.content);</code></pre>
+    </div>
+    <div class="diff-good">
+      <div class="diff-label">✅ Production pattern</div>
+      <pre><code>const clean = result.content
+  .replace(/```json\n?/g, '')
+  .replace(/```/g, '')
+  .trim();
+const data = JSON.parse(clean);</code></pre>
+    </div>
+  </div>
+
+  <p>Even better — tell the LLM explicitly in the prompt:</p>
+  <pre><code>// Add to every prompt that expects JSON:
+"Return ONLY valid JSON. No markdown fences. No prose before or after. No explanations."</code></pre>
+
+  <h2>5. Context Carryover — The Hardest Bug</h2>
+  <p>When an agent processes multiple queries in one session, the LLM can "remember" values from earlier queries and apply them to later ones — even when they're unrelated.</p>
+  <pre><code>// Query 1: "troubleshoot payment-svc on prod-eu10"
+// LLM correctly identifies: namespace=payment-svc, cluster=prod-eu10
+
+// Query 2: "now check auth-service"
+// Bug: LLM still returns: namespace=payment-svc, cluster=prod-eu10 ← WRONG
+//      It carried the cluster from query 1 into query 2</code></pre>
+
+  <p>Two fixes — both needed:</p>
+  <div class="diff">
+    <div class="diff-bad">
+      <div class="diff-label">❌ Root cause</div>
+      <pre><code>// State not reset between queries
+// + No prompt rule about independence</code></pre>
+    </div>
+    <div class="diff-good">
+      <div class="diff-label">✅ Fix</div>
+      <pre><code>// 1. Code: wipe context after each query
+state.issueContext = null;
+
+// 2. Prompt: explicit independence rule
+"Each user query is fully independent.
+ Do NOT carry forward namespace, cluster,
+ or any context from previous queries."</code></pre>
+    </div>
+  </div>
+
+  <h2>6. Prompt Debugging — The "Reduce Then Fix" Strategy</h2>
+  <p>When a prompt isn't working, engineers often add more instructions. This makes it worse. The right strategy:</p>
+  <ol>
+    <li><strong>Reduce</strong> — strip the prompt to its minimum (5-10 words). Does that work?</li>
+    <li><strong>Add back one rule at a time</strong> — find which rule breaks it</li>
+    <li><strong>Test with 5 different inputs</strong> before declaring it fixed</li>
+    <li><strong>Log the raw LLM output</strong> — before stripping fences, before JSON.parse</li>
+  </ol>
+
+  <div class="callout callout-warn">
+    <strong>⚠️ Real Production Case</strong>
+    A 400-word prompt for issue classification was giving random outputs. Stripped to: "Classify as close/keep/escalate. Namespace: X. K8s health: Y. Return JSON." — worked perfectly. The 400 words were introducing contradictions the LLM couldn't resolve.
+  </div>
+
+  <h2>7. Prompt Template — Production Starter</h2>
+  <pre><code>// Production-quality prompt template for structured classification
+const prompt = `
+You are a DevOps issue classifier.
+
+TASK:
+Classify the GitHub issue below as one of: close | keep-open | escalate
+
+DATA (use ONLY this data, never recall from memory):
+- Issue title: ${issue.title}
+- Issue age: ${issue.ageDays} days
+- Namespace exists in K8s: ${namespaceExists}
+- Recent pod restarts: ${podRestarts}
+
+RULES:
+1. If namespace does not exist → close (service was deleted)
+2. If pod restarts > 10 in last 24h → escalate
+3. If age > 60 days AND namespace exists AND low restarts → keep-open for human review
+4. Each classification is independent — do not reference previous issues
+
+OUTPUT:
+Return ONLY valid JSON, no markdown fences:
+{"decision":"close|keep-open|escalate","reason":"one sentence"}
+`.trim();
+</code></pre>
+
+  <h2>🧠 Quiz</h2>
+  <div class="quiz" data-quiz="l4-q1">
+    <h3>Prompt Engineering</h3>
+    <div class="quiz-question" data-answer="b" data-explanation="Grounding means injecting the real data into the prompt and explicitly telling the LLM to use ONLY that data. Without grounding, the LLM recalls from training data — which doesn't contain your internal namespace metadata.">
+      <p>1. Why do you inject K8s namespace data into the prompt instead of just asking the LLM who owns it?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="l4q1" value="a"> The LLM can query Kubernetes directly if you give it the cluster URL</label>
+        <label><input type="radio" name="l4q1" value="b"> Without injection, the LLM hallucinates — your internal namespace data wasn't in its training</label>
+        <label><input type="radio" name="l4q1" value="c"> Injecting data is faster than the LLM looking it up</label>
+        <label><input type="radio" name="l4q1" value="d"> The platform requires all data to be in the prompt for audit logging</label>
+      </div><div class="quiz-feedback"></div>
+    </div>
+    <div class="quiz-question" data-answer="c" data-explanation="Strip markdown fences before JSON.parse(). The LLM wraps JSON in ```json ... ``` even when told not to. Add .replace(/```json\\n?/g,'').replace(/```/g,'').trim() before parsing. Also add 'Return ONLY valid JSON, no fences' in the prompt.">
+      <p>2. <code>JSON.parse(result.content)</code> crashes with "Unexpected token `". Why and how to fix?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="l4q2" value="a"> The LLM returned an error object instead of JSON — add error handling</label>
+        <label><input type="radio" name="l4q2" value="b"> JSON.parse doesn't work with LLM output — use a special parser library</label>
+        <label><input type="radio" name="l4q2" value="c"> LLM wrapped JSON in markdown fences — strip them before parsing</label>
+        <label><input type="radio" name="l4q2" value="d"> The JSON contains Unicode characters that need encoding first</label>
+      </div><div class="quiz-feedback"></div>
+    </div>
+    <div class="quiz-question" data-answer="d" data-explanation="Two fixes needed: (1) code — wipe state.issueContext = null between queries; (2) prompt — add 'Each query is fully independent. Do not carry forward namespace or cluster from previous queries.' Both are needed.">
+      <p>3. LLM returns wrong cluster for query 2 — it's using the cluster from query 1. Fix?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="l4q3" value="a"> Start a new agent session for each query — don't reuse sessions</label>
+        <label><input type="radio" name="l4q3" value="b"> Add the cluster explicitly to every prompt — LLM ignores state</label>
+        <label><input type="radio" name="l4q3" value="c"> Use temperature 0 — carryover only happens at higher temperatures</label>
+        <label><input type="radio" name="l4q3" value="d"> Reset state.issueContext = null between queries AND add an independence rule to the prompt</label>
+      </div><div class="quiz-feedback"></div>
+    </div>
+    <div class="quiz-question" data-answer="a" data-explanation="Reduce first — strip to minimum. Adding more rules to a broken prompt almost always makes it worse. The 400-word prompt case: stripped to 40 words, worked perfectly. Find the minimum that works, then add back carefully.">
+      <p>4. A 400-word prompt gives inconsistent outputs. What's the first step to fix it?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="l4q4" value="a"> Strip to minimum (5-10 words) — does that work? Add rules back one at a time</label>
+        <label><input type="radio" name="l4q4" value="b"> Add more examples to the prompt — few-shot fixes most inconsistency</label>
+        <label><input type="radio" name="l4q4" value="c"> Switch to a different model — some models handle verbose prompts better</label>
+        <label><input type="radio" name="l4q4" value="d"> Lower temperature to 0 — verbose prompts work at deterministic settings</label>
+      </div><div class="quiz-feedback"></div>
+    </div>
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('l4-q1')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('l4-q1')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="l4-q1-score"></div>
+
+  <div class="callout callout-tip">
+    <strong>💬 Ask your teacher!</strong>
+    Got a prompt that isn't working? Paste it — we'll debug it together using the reduce strategy.
+  </div>
+  <nav class="lesson-nav">
+    <a href="0003-graph-based-pipelines.html">← Lesson 3: Graph Pipelines</a>
+    <a href="0005-multi-agent-orchestration.html">Lesson 5: Multi-Agent Orchestration →</a>
+  </nav>
+</div></body></html>

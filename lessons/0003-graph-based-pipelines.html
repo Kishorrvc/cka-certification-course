@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 3 — Graph Pipelines | AI Engineer Course</title>
+  <link rel="stylesheet" href="../assets/style.css">
+  <script src="../assets/quiz.js" defer></script>
+  <style>
+    .three-col { display:grid; grid-template-columns:1fr 1fr 1fr; gap:1rem; margin:1rem 0 1.5rem; }
+    .compare-card { border:1px solid var(--border); border-radius:8px; padding:1rem; font-size:.88rem; }
+    .compare-card h4 { margin:0 0 .5rem; font-size:.9rem; }
+    .compare-card ul { margin:.3rem 0 0 1.1rem; }
+    .compare-card li { margin-bottom:.25rem; }
+    .card-world  { border-top:4px solid #3b82f6; }
+    .card-others { border-top:4px solid #f59e0b; }
+    .card-us     { border-top:4px solid #7c3aed; }
+    .ladder { counter-reset:step; }
+    .ladder-step { display:flex; gap:1rem; margin:.6rem 0; align-items:flex-start; }
+    .ladder-step::before { counter-increment:step; content:counter(step); background:var(--accent); color:white; font-weight:700; font-size:.85rem; min-width:1.8rem; height:1.8rem; border-radius:50%; display:flex; align-items:center; justify-content:center; flex-shrink:0; margin-top:.1rem; }
+    .tabs { display:flex; gap:.4rem; margin-bottom:-.5rem; flex-wrap:wrap; }
+    .tab-btn { padding:.4rem 1rem; border:1px solid var(--border); border-bottom:none; border-radius:6px 6px 0 0; cursor:pointer; font-size:.85rem; background:var(--border); color:var(--muted); font-weight:600; }
+    .tab-btn.active { background:var(--accent); color:white; border-color:var(--accent); }
+    .tab-panel { display:none; border:1px solid var(--border); border-radius:0 8px 8px 8px; padding:1rem 1.2rem; background:white; }
+    .tab-panel.active { display:block; }
+    .tab-panel pre { margin:.5rem 0; }
+    @media(max-width:640px){ .three-col{ grid-template-columns:1fr; } }
+  </style>
+</head>
+<body><div class="page">
+
+  <header class="lesson-header">
+    <div class="breadcrumb"><a href="../index.html">⚡ AI Engineer Course</a> › Graph Pipelines</div>
+    <h1>Graph-Based Agent Pipelines</h1>
+    <div class="meta"><span>📘 Lesson 3 of 8</span><span>⏱ ~35 min</span><span>🎯 Domain: Graph Pipelines</span></div>
+  </header>
+  <div class="progress-bar"><div class="progress-bar-fill" style="width:37%"></div></div>
+
+  <div class="callout callout-info">
+    <strong>🎯 Confidence Ladder — by end of this lesson you can:</strong>
+    <div class="ladder" style="margin-top:.6rem">
+      <div class="ladder-step">Write a 3-node TypeScript agent pipeline from scratch (without looking at docs)</div>
+      <div class="ladder-step">Explain what WASM compilation gives you vs running TypeScript directly</div>
+      <div class="ladder-step">Use getAgentConfig&lt;T&gt;() to make a value runtime-configurable instead of hardcoded</div>
+      <div class="ladder-step">Debug a "module not found" WASM error using the shim pattern</div>
+      <div class="ladder-step">Explain what WASM_BUILD stamp is and find it in live production logs</div>
+    </div>
+  </div>
+
+  <!-- ══ BIG PICTURE ══ -->
+  <h2>1. The Big Picture — Why Graph Pipelines?</h2>
+  <p>A simple agent might be: fetch data → ask LLM → done. That's 2 steps. But real DevOps agents have:</p>
+  <ul>
+    <li><strong>Conditional branches</strong> — if namespace gone, skip K8s query entirely</li>
+    <li><strong>Multiple data sources</strong> — GitHub + K8s + Prometheus in the same run</li>
+    <li><strong>Error recovery</strong> — if K8s is down, fall back to GitHub-only analysis</li>
+    <li><strong>Loops</strong> — process 50 issues one by one, accumulating results</li>
+  </ul>
+  <p>Trying to do all this with if/else in a single function leads to spaghetti. A <strong>graph pipeline</strong> gives each step its own node, connects them with typed edges, and manages state centrally.</p>
+
+  <!-- ══ ALTERNATIVES ══ -->
+  <h2>2. Alternatives — How Others Build Pipelines</h2>
+  <div class="three-col">
+    <div class="compare-card card-world">
+      <h4>🌍 LangChain Chains (Python)</h4>
+      <ul>
+        <li>Linear: A | B | C</li>
+        <li>Simple to start</li>
+        <li>✅ Very readable for 2-3 steps</li>
+        <li>❌ Conditional branching awkward</li>
+        <li>❌ No typed state</li>
+      </ul>
+    </div>
+    <div class="compare-card card-others">
+      <h4>🔶 LangGraph (Python/JS)</h4>
+      <ul>
+        <li>Explicit graph with typed state</li>
+        <li>Conditional edges built in</li>
+        <li>✅ Industry standard</li>
+        <li>✅ Checkpointing/resume</li>
+        <li>❌ Boilerplate for every project</li>
+      </ul>
+    </div>
+    <div class="compare-card card-us">
+      <h4>⚡ Oyster/Marjory (TypeScript)</h4>
+      <ul>
+        <li>LangGraph under the hood</li>
+        <li>TypeScript → WASM → runs in platform</li>
+        <li>✅ Zero boilerplate (config-driven)</li>
+        <li>✅ All SAP tools pre-wired</li>
+        <li>✅ Sandboxed, multi-tenant safe</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- ══ HOW WE DO IT ══ -->
+  <h2>3. The TypeScript Agent Structure</h2>
+  <p>First — independent example. A 3-node pipeline for a weather advisory agent:</p>
+
+  <div class="tabs">
+    <button class="tab-btn active" onclick="showTab('ind','tab-struct')">Independent (weather)</button>
+    <button class="tab-btn" onclick="showTab('prod','tab-struct')">Production (issue triage)</button>
+  </div>
+  <div id="tab-struct">
+    <div class="tab-panel active" id="ind-panel">
+<pre><code>// extension.ts — weather advisory agent
+import { type GraphExtension } from "@sap/oyster-sdk-js";
+
+export const extension: GraphExtension = async (graph, ctx) => {
+  // Node 1: ACTION — fetch data
+  graph.addNode("getWeather", async (state) => {
+    const data = await ctx.tools.web.search({ query: `weather in ${state.city}` });
+    return { weatherData: data };
+  });
+
+  // Node 2: LLM — reason
+  graph.addNode("advise", async (state) => {
+    const result = await ctx.chatCompletion({ messages: [{
+      role: "user",
+      content: `Weather: ${state.weatherData}. Should I bring an umbrella? One line.`
+    }]});
+    return { advice: result.content };
+  });
+
+  // Wire them up
+  graph.addEdge("getWeather", "advise");
+  graph.setEntryPoint("getWeather");
+};</code></pre>
+    </div>
+    <div class="tab-panel" id="prod-panel">
+<pre><code>// extension.ts — issue triage agent (real production code pattern)
+import { type GraphExtension } from "@sap/oyster-sdk-js";
+import { WASM_BUILD } from "./types.js";   // ← build stamp
+
+export const extension: GraphExtension = async (graph, ctx) => {
+  const config = await ctx.getAgentConfig<{ dryRun: boolean; maxIssues: number }>();
+
+  graph.addNode("fetchIssues", async (state) => {
+    console.log("WASM_BUILD:", WASM_BUILD);  // ← always log on startup
+    const issues = await ctx.tools.github.searchIssues({
+      query: "is:open label:workstream:cluster updated:<30d",
+      limit: config.maxIssues
+    });
+    return { issues };
+  });
+
+  graph.addNode("classifyIssue", async (state) => {
+    const result = await ctx.chatCompletion({ messages: [{
+      role: "user",
+      content: `Classify as close/keep/escalate: ${state.currentIssue.title}`
+    }]});
+    return { recommendation: result.content };
+  });
+
+  graph.addNode("applyLabel", async (state) => {
+    if (config.dryRun) {
+      console.log("[DRY RUN] Would apply:", state.recommendation);
+      return {};
+    }
+    await ctx.tools.github.addLabel({ issueId: state.currentIssue.id, label: state.recommendation });
+    return { labeled: true };
+  });
+
+  graph.addEdge("fetchIssues", "classifyIssue");
+  graph.addEdge("classifyIssue", "applyLabel");
+  graph.setEntryPoint("fetchIssues");
+};</code></pre>
+    </div>
+  </div>
+
+  <h2>4. Runtime Config — Never Hardcode Values</h2>
+  <p>Hardcoded values require a full rebuild to change. Runtime config lets you change behaviour without touching code:</p>
+  <pre><code>// ❌ Hardcoded — changing dryRun requires rebuild + redeploy
+const DRY_RUN = true;
+
+// ✅ Runtime config — change in platform UI, takes effect next run
+const config = await ctx.getAgentConfig<{
+  dryRun: boolean;
+  maxIssues: number;
+  labelPrefix: string;
+}>();
+// config.dryRun     ← read from agent's config.yaml in platform
+// config.maxIssues  ← change without touching code
+// config.labelPrefix</code></pre>
+
+  <div class="callout callout-tip">
+    <strong>💡 dryRun as Production Default</strong>
+    Always default <code>dryRun: true</code> in config.yaml. First run on a new repo accidentally writing to 200 real issues is not recoverable. Flip to <code>false</code> explicitly after validation.
+  </div>
+
+  <h2>5. WASM — What It Is and Why It Matters</h2>
+  <p>Your TypeScript code doesn't run directly in production. It goes through two compilation steps:</p>
+  <pre><code># Step 1: TypeScript → JavaScript bundle (esbuild)
+esbuild extension.ts --bundle --outfile=build/agent.js
+
+# Step 2: JavaScript → WASM (oyjs compiler)
+oyjs compile build/agent.js --out agent/agent.wasm</code></pre>
+
+  <div class="three-col">
+    <div class="compare-card card-world">
+      <h4>🌍 Why not just run JS?</h4>
+      <ul>
+        <li>Multi-tenant: 50 agents on same server</li>
+        <li>JS in Node = shared process = one agent can crash others</li>
+        <li>No isolation between tenants</li>
+      </ul>
+    </div>
+    <div class="compare-card card-others">
+      <h4>🔶 What WASM gives you</h4>
+      <ul>
+        <li>Sandboxed execution</li>
+        <li>Can't access Node fs/net directly</li>
+        <li>Can only call approved callbacks</li>
+        <li>One crash = only that agent dies</li>
+      </ul>
+    </div>
+    <div class="compare-card card-us">
+      <h4>⚡ The tradeoff</h4>
+      <ul>
+        <li>✅ Safe, isolated, enterprise-ready</li>
+        <li>❌ Native Node modules don't work</li>
+        <li>❌ Need shims for js-yaml, etc.</li>
+        <li>❌ Build step adds friction</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>6. The WASM_BUILD Stamp — Traceability in Production</h2>
+  <pre><code>// types.ts — stamped before every build
+export const WASM_BUILD = "a4f7c2b 2026-10-19 14:32:11 +0530";
+
+// Every node logs it on startup
+graph.addNode("fetchIssues", async (state) => {
+  console.log("WASM_BUILD:", WASM_BUILD);  // ← appears in platform logs
+  ...
+});</code></pre>
+
+  <div class="callout callout-warn">
+    <strong>⚠️ Why this saved us in production</strong>
+    After deploying a fix, the bug was still happening. Without WASM_BUILD, we assumed the new code was running. With it, logs showed the old SHA — the platform was still running a cached version. The stamp revealed it instantly.
+  </div>
+
+  <h2>7. The js-yaml WASM Shim</h2>
+  <pre><code>// ❌ This breaks at WASM compile — js-yaml uses Node internals
+import yaml from 'js-yaml';
+
+// ✅ Fix: provide a pure-JS shim and alias it in esbuild
+// esbuild flag:
+//   --alias:js-yaml=./build/js-yaml-shim.js
+
+// js-yaml-shim.js — pure JS, no Node internals
+export function load(str) { /* pure JS YAML parser */ }
+export function dump(obj) { /* pure JS YAML serialiser */ }</code></pre>
+
+  <h2>🧠 Quiz</h2>
+  <div class="quiz" data-quiz="l3-q1">
+    <h3>Graph Pipelines &amp; WASM</h3>
+    <div class="quiz-question" data-answer="c" data-explanation="WASM sandboxes each agent — a crash or bad code in one agent can't affect other tenants. Without sandboxing, 50 agents in one Node process means one rogue agent can crash all the others.">
+      <p>1. Why compile TypeScript to WASM instead of running it directly in Node.js?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="l3q1" value="a"> WASM runs faster — JavaScript is too slow for production agents</label>
+        <label><input type="radio" name="l3q1" value="b"> WASM is required by the SAP AI Core API specification</label>
+        <label><input type="radio" name="l3q1" value="c"> WASM sandboxes each agent — prevents one agent from crashing or accessing another tenant's data</label>
+        <label><input type="radio" name="l3q1" value="d"> WASM makes the agent deployable to any cloud provider without changes</label>
+      </div><div class="quiz-feedback"></div>
+    </div>
+    <div class="quiz-question" data-answer="b" data-explanation="getAgentConfig<T>() reads values from the agent's config.yaml in the platform — at runtime. No rebuild needed. This is how dryRun, maxIssues, labelPrefix can all be changed without touching code.">
+      <p>2. How do you change <code>dryRun</code> from true to false without recompiling the WASM?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="l3q2" value="a"> Edit types.ts, set DRY_RUN=false, run oyjs compile again</label>
+        <label><input type="radio" name="l3q2" value="b"> Update config.yaml in the platform — getAgentConfig() reads it at runtime</label>
+        <label><input type="radio" name="l3q2" value="c"> Pass dryRun=false as a query parameter in the chat message</label>
+        <label><input type="radio" name="l3q2" value="d"> Restart the platform — it re-reads all env vars on startup</label>
+      </div><div class="quiz-feedback"></div>
+    </div>
+    <div class="quiz-question" data-answer="d" data-explanation="WASM_BUILD is a git SHA + timestamp stamped into types.ts before every compile. It appears in every node's startup log. When the platform serves a cached old version, the stamp in the logs exposes it immediately.">
+      <p>3. After deploying a fix, the bug still appears. How does WASM_BUILD help diagnose this?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="l3q3" value="a"> WASM_BUILD shows which features are enabled in this build</label>
+        <label><input type="radio" name="l3q3" value="b"> WASM_BUILD contains a checksum to verify WASM file integrity</label>
+        <label><input type="radio" name="l3q3" value="c"> WASM_BUILD logs which nodes ran and in what order</label>
+        <label><input type="radio" name="l3q3" value="d"> WASM_BUILD logs the git SHA — if logs show the old SHA, the platform is running old code</label>
+      </div><div class="quiz-feedback"></div>
+    </div>
+    <div class="quiz-question" data-answer="a" data-explanation="WASM cannot use Node.js native modules (they use Node internals not available in the WASM sandbox). Provide a pure-JS shim and alias it via esbuild: --alias:js-yaml=./build/js-yaml-shim.js">
+      <p>4. Your agent crashes at WASM runtime with 'module not found: js-yaml'. Fix?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="l3q4" value="a"> Provide a pure-JS shim and alias it via esbuild: <code>--alias:js-yaml=./shim.js</code></label>
+        <label><input type="radio" name="l3q4" value="b"> Install js-yaml as a devDependency and import it differently</label>
+        <label><input type="radio" name="l3q4" value="c"> Downgrade the oyjs compiler to a version that supports native modules</label>
+        <label><input type="radio" name="l3q4" value="d"> Move the YAML parsing to a separate ACTION node that runs outside WASM</label>
+      </div><div class="quiz-feedback"></div>
+    </div>
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('l3-q1')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('l3-q1')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="l3-q1-score"></div>
+
+  <div class="callout callout-tip">
+    <strong>💬 Ask your teacher!</strong>
+    Want to sketch your first agent pipeline structure together? Pick a task and we'll design the nodes.
+  </div>
+  <nav class="lesson-nav">
+    <a href="0002-agentic-ai-concepts.html">← Lesson 2: Agentic AI Concepts</a>
+    <a href="0004-prompt-engineering.html">Lesson 4: Prompt Engineering →</a>
+  </nav>
+</div>
+<script>
+function showTab(id, groupId) {
+  const group = document.getElementById(groupId);
+  group.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  group.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById(id + '-panel').classList.add('active');
+  event.target.classList.add('active');
+}
+</script>
+</body></html>
