@@ -1,0 +1,773 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 9 — Scheduling | CKA Course</title>
+  <link rel="stylesheet" href="../assets/style.css">
+  <script src="../assets/quiz.js" defer></script>
+</head>
+<body>
+<div class="page">
+
+  <!-- ── Header ── -->
+  <header class="lesson-header">
+    <div class="breadcrumb">
+      <a href="../index.html">⎈ CKA Course</a> › Workloads &amp; Scheduling
+    </div>
+    <h1>Scheduling — Taints, Affinity, Resources &amp; More</h1>
+    <div class="meta">
+      <span>📘 Lesson 9 of 12</span>
+      <span>⏱ ~50 min</span>
+      <span>🎯 Domain 2: Workloads &amp; Scheduling <span class="exam-weight">15%</span></span>
+    </div>
+  </header>
+
+  <div class="progress-bar"><div class="progress-bar-fill" style="width:75%"></div></div>
+
+  <div class="callout callout-info">
+    <strong>🎯 Lesson Goal</strong>
+    Control WHERE pods land in your cluster. You will master Taints &amp; Tolerations,
+    Node Affinity, Node Selectors, Resource Limits, Static Pods, and Manual Scheduling —
+    all tested in the CKA exam.
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>1. How the Scheduler Decides</h2>
+
+  <p>
+    When a Pod is created, <strong>kube-scheduler</strong> picks the best node using two phases:
+  </p>
+
+  <pre><code>Phase 1 — FILTERING (which nodes CAN run this pod?)
+  ✅ enough CPU/memory?
+  ✅ no blocking taints?
+  ✅ node selector matches?
+  ✅ affinity rules satisfied?
+
+Phase 2 — SCORING (which filtered node is BEST?)
+  → most available resources
+  → spread pods evenly
+  → best matching labels
+
+Result: pod assigned to highest-scoring node ✅</code></pre>
+
+  <div class="callout callout-tip">
+    <strong>💡 You can influence both phases</strong>
+    Node Selectors / Affinity → filtering.
+    Resource Requests → scoring (nodes with more free resources score higher).
+    Taints → filtering (block pods without matching toleration).
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>2. Resource Requests &amp; Limits</h2>
+
+  <p>
+    Tell the scheduler <strong>how much CPU/memory a container needs</strong>
+    and set a hard ceiling it cannot exceed.
+  </p>
+
+  <pre><code>requests = what the container is GUARANTEED
+           scheduler uses this for placement decisions
+
+limits   = maximum the container can use
+           exceed it → CPU throttled / memory → OOMKilled</code></pre>
+
+  <pre><code>spec:
+  containers:
+  - name: app
+    image: myapp:1.0
+    resources:
+      requests:
+        cpu: "250m"       # 250 millicores = 0.25 CPU core
+        memory: "64Mi"    # 64 Mebibytes
+      limits:
+        cpu: "500m"       # max 0.5 CPU core
+        memory: "128Mi"   # max 128Mi — exceed = OOMKilled!</code></pre>
+
+  <h3>CPU Units</h3>
+  <pre><code>1 CPU    = 1 core = 1000m (millicores)
+500m     = 0.5 core
+250m     = 0.25 core
+100m     = 0.1 core (minimum meaningful value)</code></pre>
+
+  <h3>Memory Units</h3>
+  <pre><code>Ki = Kibibyte  (1024 bytes)
+Mi = Mebibyte  (1024 Ki)
+Gi = Gibibyte  (1024 Mi)
+
+128Mi ≈ 134MB
+1Gi   ≈ 1.07GB</code></pre>
+
+  <div class="callout callout-danger">
+    <strong>⚠️ OOMKilled — Memory Limit Exceeded</strong>
+    If a container uses more memory than its limit, Linux kernel kills it immediately.
+    Pod status shows <code>OOMKilled</code>. Fix: increase memory limit or fix memory leak in app.
+  </div>
+
+  <h3>What Happens Without Requests/Limits</h3>
+  <pre><code>No requests → scheduler places pod anywhere (may land on busy node)
+No limits   → container can consume ALL node resources → starves other pods!
+
+Best practice: ALWAYS set both requests and limits ✅</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>3. Node Selector — Simplest Node Targeting</h2>
+
+  <p>
+    Schedule a pod on nodes that have a <strong>specific label</strong>.
+    Simplest way to target nodes.
+  </p>
+
+  <pre><code># Step 1 — label the node
+kubectl label node worker-1 disk=ssd
+kubectl label node worker-2 disk=hdd
+
+# Step 2 — use nodeSelector in Pod spec
+spec:
+  nodeSelector:
+    disk: ssd             # only schedule on nodes with disk=ssd
+
+  containers:
+  - name: app
+    image: myapp:1.0</code></pre>
+
+  <pre><code># Verify — pod lands on worker-1
+kubectl get pod app -o wide
+# NAME   NODE       ...
+# app    worker-1   ← correct node with disk=ssd ✅
+
+# Remove a node label
+kubectl label node worker-1 disk-   # trailing dash removes label</code></pre>
+
+  <div class="callout callout-warn">
+    <strong>⚠️ nodeSelector Limitation</strong>
+    nodeSelector only supports exact label match — no OR logic, no soft preferences.
+    For complex rules use <strong>Node Affinity</strong> instead.
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>4. Node Affinity — Advanced Node Targeting</h2>
+
+  <p>
+    More powerful than nodeSelector — supports <strong>operators, OR logic,
+    and soft preferences</strong>.
+  </p>
+
+  <h3>Two Types</h3>
+  <table>
+    <thead><tr><th>Type</th><th>Behaviour</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><code>requiredDuringSchedulingIgnoredDuringExecution</code></td>
+        <td>HARD rule — pod only schedules if rule matches. If no node matches → pod stays Pending</td>
+      </tr>
+      <tr>
+        <td><code>preferredDuringSchedulingIgnoredDuringExecution</code></td>
+        <td>SOFT rule — prefer matching node but schedule anywhere if no match</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>Hard Affinity — Must Match</h3>
+  <pre><code>spec:
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+        - matchExpressions:
+          - key: disk
+            operator: In              # In, NotIn, Exists, DoesNotExist, Gt, Lt
+            values:
+            - ssd
+            - nvme                    # disk=ssd OR disk=nvme ✅</code></pre>
+
+  <h3>Soft Affinity — Prefer but Not Required</h3>
+  <pre><code>spec:
+  affinity:
+    nodeAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 1                     # higher weight = stronger preference (1-100)
+        preference:
+          matchExpressions:
+          - key: region
+            operator: In
+            values:
+            - us-east</code></pre>
+
+  <h3>Operators</h3>
+  <table>
+    <thead><tr><th>Operator</th><th>Meaning</th><th>Example</th></tr></thead>
+    <tbody>
+      <tr><td><code>In</code></td><td>Label value is in list</td><td>disk In [ssd, nvme]</td></tr>
+      <tr><td><code>NotIn</code></td><td>Label value not in list</td><td>env NotIn [prod]</td></tr>
+      <tr><td><code>Exists</code></td><td>Label key exists (any value)</td><td>gpu Exists</td></tr>
+      <tr><td><code>DoesNotExist</code></td><td>Label key absent</td><td>gpu DoesNotExist</td></tr>
+      <tr><td><code>Gt</code></td><td>Greater than</td><td>cores Gt 4</td></tr>
+      <tr><td><code>Lt</code></td><td>Less than</td><td>cores Lt 8</td></tr>
+    </tbody>
+  </table>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>5. Taints &amp; Tolerations</h2>
+
+  <p>
+    <strong>Taints</strong> repel pods from nodes.
+    <strong>Tolerations</strong> allow pods to tolerate a taint and still schedule there.
+  </p>
+
+  <pre><code>Taint   = "Keep away!" sign on a node
+Toleration = pod's "I am allowed in despite the sign" pass</code></pre>
+
+  <pre><code>┌─────────────────────────────────────────────────┐
+│  Node: worker-gpu                               │
+│  Taint: gpu=true:NoSchedule                     │
+│                                                 │
+│  Regular pod → ❌ BLOCKED (no toleration)       │
+│  GPU pod     → ✅ ALLOWED (has toleration)      │
+└─────────────────────────────────────────────────┘</code></pre>
+
+  <h3>Add a Taint to a Node</h3>
+  <pre><code># Format: key=value:effect
+kubectl taint node worker-1 gpu=true:NoSchedule
+
+# Remove a taint (trailing dash)
+kubectl taint node worker-1 gpu=true:NoSchedule-
+
+# View taints on a node
+kubectl describe node worker-1 | grep Taint</code></pre>
+
+  <h3>Taint Effects — Three Types</h3>
+  <table>
+    <thead><tr><th>Effect</th><th>Behaviour</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><code>NoSchedule</code></td>
+        <td>New pods without toleration will NOT be scheduled here.<br>Existing pods stay.</td>
+      </tr>
+      <tr>
+        <td><code>PreferNoSchedule</code></td>
+        <td>Scheduler tries to avoid this node but not guaranteed.<br>Soft version of NoSchedule.</td>
+      </tr>
+      <tr>
+        <td><code>NoExecute</code></td>
+        <td>New pods blocked AND existing pods without toleration are EVICTED.<br>Strongest effect.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>Add Toleration to a Pod</h3>
+  <pre><code">spec:
+  tolerations:
+  - key: "gpu"
+    operator: "Equal"         # Equal or Exists
+    value: "true"
+    effect: "NoSchedule"      # must match taint effect
+
+  containers:
+  - name: gpu-app
+    image: cuda-app:1.0</code></pre>
+
+  <h3>Real Examples</h3>
+  <pre><code># Example 1 — Dedicated GPU node
+kubectl taint node gpu-node gpu=true:NoSchedule
+# Only pods with matching toleration land here ✅
+
+# Example 2 — Mark node as unschedulable for maintenance
+kubectl taint node worker-1 maintenance=true:NoExecute
+# ALL pods without toleration evicted immediately! ⚠️
+
+# Example 3 — Control plane taint (default in kubeadm)
+kubectl describe node controlplane | grep Taint
+# Taints: node-role.kubernetes.io/control-plane:NoSchedule
+# This is why your app pods don't land on control plane! ✅</code></pre>
+
+  <div class="callout callout-tip">
+    <strong>💡 Taints vs Node Affinity</strong>
+    <strong>Taint</strong> = node repels pods (node's perspective — "I don't want you").<br>
+    <strong>Affinity</strong> = pod attracts to nodes (pod's perspective — "I want to go there").<br>
+    Use both together for precise placement control.
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>6. Manual Scheduling — nodeName</h2>
+
+  <p>
+    Bypass the scheduler entirely — tell Kubernetes <strong>exactly which node</strong>
+    to place the pod on.
+  </p>
+
+  <pre><code">spec:
+  nodeName: worker-2        # skip scheduler, go directly here
+
+  containers:
+  - name: app
+    image: nginx</code></pre>
+
+  <pre><code"># Pod goes directly to worker-2 — no scheduling needed
+kubectl apply -f pod.yaml
+kubectl get pod app -o wide
+# NAME   NODE       STATUS
+# app    worker-2   Running ✅
+
+# Note: if worker-2 is down → pod stays Pending forever
+#       scheduler won't reassign (nodeName bypasses it!)</code></pre>
+
+  <div class="callout callout-warn">
+    <strong>⚠️ nodeName is set at creation only</strong>
+    You cannot change <code>nodeName</code> on a running pod.
+    Delete and recreate with different nodeName if needed.
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>7. Static Pods — kubelet Managed</h2>
+
+  <p>
+    Static Pods are managed <strong>directly by kubelet</strong> — not by the API server.
+    Place a Pod manifest in <code>/etc/kubernetes/manifests/</code> and kubelet
+    automatically creates it.
+  </p>
+
+  <pre><code># Static pod manifests directory
+ls /etc/kubernetes/manifests/
+# etcd.yaml                    ← etcd (static pod!)
+# kube-apiserver.yaml          ← API server (static pod!)
+# kube-controller-manager.yaml
+# kube-scheduler.yaml
+
+# All control plane components = static pods! ✅</code></pre>
+
+  <pre><code># Create your own static pod
+# Just drop a pod manifest here:
+cat &lt;&lt;EOF > /etc/kubernetes/manifests/my-static-pod.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: my-static-pod
+spec:
+  containers:
+  - name: web
+    image: nginx
+EOF
+
+# kubelet detects it → creates pod automatically
+kubectl get pods
+# my-static-pod-controlplane   1/1   Running ✅
+# Note: node name is appended to pod name automatically!</code></pre>
+
+  <pre><code># Delete static pod — remove the file!
+rm /etc/kubernetes/manifests/my-static-pod.yaml
+# kubelet detects removal → deletes pod automatically
+
+# You CANNOT delete static pods with kubectl delete pod
+# kubectl delete pod my-static-pod → it comes back immediately!
+# Because kubelet keeps recreating it from the manifest file</code></pre>
+
+  <div class="callout callout-tip">
+    <strong>💡 How to identify a static pod</strong>
+    Static pod names have the <strong>node name appended</strong>:
+    <code>etcd-controlplane</code>, <code>kube-apiserver-controlplane</code>.
+    Also check: <code>kubectl get pod -o yaml | grep ownerReferences</code> —
+    static pods are owned by <code>Node</code>, not a ReplicaSet.
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>8. Pod Affinity &amp; Anti-Affinity</h2>
+
+  <p>
+    Schedule pods relative to <strong>other pods</strong> — not nodes.
+  </p>
+
+  <h3>Pod Affinity — Co-locate Pods</h3>
+  <pre><code># Schedule this pod ON SAME NODE as pods with app=cache
+spec:
+  affinity:
+    podAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+      - labelSelector:
+          matchLabels:
+            app: cache          # find pods with this label
+        topologyKey: kubernetes.io/hostname  # same node</code></pre>
+
+  <h3>Pod Anti-Affinity — Spread Pods Apart</h3>
+  <pre><code># NEVER schedule on same node as another pod with app=web
+# Ensures high availability — pods spread across nodes
+spec:
+  affinity:
+    podAntiAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+      - labelSelector:
+          matchLabels:
+            app: web
+        topologyKey: kubernetes.io/hostname  # different nodes
+
+# Real use: ensure 3 replicas land on 3 different nodes
+# so one node failure doesn't kill all replicas ✅</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>9. LimitRange &amp; ResourceQuota</h2>
+
+  <h3>LimitRange — Default Limits per Namespace</h3>
+  <pre><code># Auto-apply default requests/limits if pod doesn't specify
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: default-limits
+  namespace: dev
+spec:
+  limits:
+  - type: Container
+    default:              # default limits if not specified
+      cpu: "500m"
+      memory: "128Mi"
+    defaultRequest:       # default requests if not specified
+      cpu: "100m"
+      memory: "64Mi"
+    max:                  # container cannot exceed these
+      cpu: "2"
+      memory: "1Gi"</code></pre>
+
+  <h3>ResourceQuota — Total Namespace Budget</h3>
+  <pre><code># Limit total resources consumed by a namespace
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: dev-quota
+  namespace: dev
+spec:
+  hard:
+    pods: "10"                # max 10 pods in namespace
+    requests.cpu: "4"         # total CPU requests across all pods
+    requests.memory: "4Gi"    # total memory requests
+    limits.cpu: "8"
+    limits.memory: "8Gi"
+    persistentvolumeclaims: "5"  # max 5 PVCs</code></pre>
+
+  <pre><code># Check quota usage
+kubectl describe resourcequota dev-quota -n dev
+# Resource              Used  Hard
+# --------              ----  ----
+# limits.cpu            2     8
+# pods                  4     10  ← 4 of 10 used</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>10. Exam-Style Full Workflow</h2>
+
+  <p><strong>Task:</strong> Schedule a GPU pod only on nodes with GPU,
+  prevent regular pods from landing there, and ensure replicas spread across nodes.</p>
+
+  <pre><code># Step 1 — Label the GPU node
+kubectl label node worker-gpu gpu=true
+
+# Step 2 — Taint the GPU node (repel regular pods)
+kubectl taint node worker-gpu gpu=true:NoSchedule
+
+# Step 3 — Create GPU pod with toleration + nodeSelector
+cat &lt;&lt;EOF | kubectl apply -f -
+apiVersion: v1
+kind: Pod
+metadata:
+  name: gpu-app
+spec:
+  nodeSelector:
+    gpu: "true"             # must go to GPU node
+  tolerations:
+  - key: "gpu"
+    operator: "Equal"
+    value: "true"
+    effect: "NoSchedule"    # tolerate the taint
+  containers:
+  - name: gpu-app
+    image: cuda-app:1.0
+    resources:
+      requests:
+        cpu: "2"
+        memory: "4Gi"
+      limits:
+        cpu: "4"
+        memory: "8Gi"
+EOF
+
+# Step 4 — Verify pod landed on GPU node
+kubectl get pod gpu-app -o wide
+# NAME      NODE         STATUS
+# gpu-app   worker-gpu   Running ✅
+
+# Step 5 — Verify regular pod CANNOT land on GPU node
+kubectl run test --image=nginx
+kubectl get pod test -o wide
+# NAME   NODE       STATUS
+# test   worker-1   Running ← went to regular node ✅ (not worker-gpu)</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <!-- QUIZ 1 -->
+  <h2>🧠 Quiz — Part 1: Concepts</h2>
+
+  <div class="quiz" data-quiz="sch-q1">
+    <h3>Scheduling — Concepts</h3>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="Requests = guaranteed resources used by scheduler for placement. Limits = hard ceiling. Exceed CPU limit → throttled. Exceed memory limit → OOMKilled.">
+      <p>1. What is the difference between resource <code>requests</code> and <code>limits</code>?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="sq1" value="a"> Requests are for memory only, limits are for CPU only</label>
+        <label><input type="radio" name="sq1" value="b"> Requests are guaranteed minimums used for scheduling; limits are hard ceilings the container cannot exceed</label>
+        <label><input type="radio" name="sq1" value="c"> Requests are set by admin, limits are set by developers</label>
+        <label><input type="radio" name="sq1" value="d"> They are the same — requests and limits are interchangeable</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="NoExecute is the strongest taint effect — it blocks new pods AND evicts existing pods that don't have a matching toleration. NoSchedule only blocks new pods.">
+      <p>2. Which taint effect evicts EXISTING pods from a node in addition to blocking new ones?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="sq2" value="a"> NoSchedule</label>
+        <label><input type="radio" name="sq2" value="b"> PreferNoSchedule</label>
+        <label><input type="radio" name="sq2" value="c"> NoExecute</label>
+        <label><input type="radio" name="sq2" value="d"> NoRun</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="Toleration allows a pod to schedule ON a tainted node — it doesn't guarantee the pod goes there. To guarantee placement, combine toleration with nodeSelector or node affinity.">
+      <p>3. A pod has a toleration matching a node's taint. Does this guarantee the pod schedules on that node?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="sq3" value="a"> Yes — toleration always places the pod on the matching tainted node</label>
+        <label><input type="radio" name="sq3" value="b"> Yes — toleration overrides all other scheduling rules</label>
+        <label><input type="radio" name="sq3" value="c"> No — taint and toleration are not related to scheduling</label>
+        <label><input type="radio" name="sq3" value="d"> No — toleration only allows the pod to schedule there; it may still land elsewhere</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="a"
+         data-explanation="Static pods are defined by manifest files in /etc/kubernetes/manifests/. kubelet manages them directly — not kube-apiserver. All control plane components (etcd, apiserver etc.) run as static pods.">
+      <p>4. What makes a pod a "static pod"?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="sq4" value="a"> Its manifest lives in /etc/kubernetes/manifests/ and kubelet manages it directly</label>
+        <label><input type="radio" name="sq4" value="b"> It has no resource limits set</label>
+        <label><input type="radio" name="sq4" value="c"> It is created with kubectl run --static=true</label>
+        <label><input type="radio" name="sq4" value="d"> It runs on the control plane node only</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="requiredDuringScheduling = HARD rule — pod stays Pending if no node matches. preferredDuringScheduling = SOFT rule — tries to match but schedules anywhere if no match found.">
+      <p>5. What happens when a pod has <code>requiredDuringSchedulingIgnoredDuringExecution</code> affinity but no node matches?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="sq5" value="a"> Pod schedules on any available node as fallback</label>
+        <label><input type="radio" name="sq5" value="b"> Pod stays in Pending state indefinitely</label>
+        <label><input type="radio" name="sq5" value="c"> Pod schedules on the control plane node</label>
+        <label><input type="radio" name="sq5" value="d"> Pod is automatically deleted after 5 minutes</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="A container exceeding its memory limit is killed by the Linux kernel with OOMKilled (Out Of Memory). CPU excess is throttled (slowed down) but NOT killed. Only memory kills.">
+      <p>6. A container exceeds its memory limit. What happens?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="sq6" value="a"> Container is throttled (slowed down) but keeps running</label>
+        <label><input type="radio" name="sq6" value="b"> Pod is evicted to another node with more memory</label>
+        <label><input type="radio" name="sq6" value="c"> Container is killed with OOMKilled status</label>
+        <label><input type="radio" name="sq6" value="d"> Container pauses until memory is available</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="Static pod names always have the node name appended. etcd-controlplane = etcd static pod on controlplane node. The ownerReference shows 'Node' not a ReplicaSet.">
+      <p>7. How do you identify a static pod from its name?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="sq7" value="a"> Static pods have 'static' in their name</label>
+        <label><input type="radio" name="sq7" value="b"> Static pods are always in kube-system namespace</label>
+        <label><input type="radio" name="sq7" value="c"> Static pods have no labels</label>
+        <label><input type="radio" name="sq7" value="d"> Static pod names have the node name appended e.g. etcd-controlplane</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('sch-q1')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('sch-q1')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="sch-q1-score"></div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <!-- QUIZ 2 — Read the YAML -->
+  <h2>🧠 Quiz — Part 2: Read the YAML</h2>
+
+  <div class="quiz" data-quiz="sch-q2">
+    <h3>Scheduling — YAML Reading</h3>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="This pod has nodeSelector disk=ssd — will only schedule on nodes labelled disk=ssd. It also has resource requests (250m CPU, 64Mi memory) and limits (500m CPU, 128Mi memory).">
+      <p>1. Where will this pod schedule and what resource constraints does it have?</p>
+      <pre class="quiz-code">spec:
+  nodeSelector:
+    disk: ssd
+  containers:
+  - name: app
+    image: nginx
+    resources:
+      requests:
+        cpu: "250m"
+        memory: "64Mi"
+      limits:
+        cpu: "500m"
+        memory: "128Mi"</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="srq1" value="a"> Any node — nodeSelector is a soft preference</label>
+        <label><input type="radio" name="srq1" value="b"> Only nodes with label disk=ssd, guaranteed 250m CPU and 64Mi memory</label>
+        <label><input type="radio" name="srq1" value="c"> Nodes with disk=ssd OR disk=nvme</label>
+        <label><input type="radio" name="srq1" value="d"> Only the control plane node</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="This toleration matches taint key=gpu, value=true, effect=NoSchedule using Equal operator. The pod CAN schedule on nodes tainted gpu=true:NoSchedule but is not forced to.">
+      <p>2. What does this toleration allow?</p>
+      <pre class="quiz-code">tolerations:
+- key: "gpu"
+  operator: "Equal"
+  value: "true"
+  effect: "NoSchedule"</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="srq2" value="a"> Forces pod to schedule only on nodes with gpu=true taint</label>
+        <label><input type="radio" name="srq2" value="b"> Prevents pod from scheduling on nodes with gpu=true taint</label>
+        <label><input type="radio" name="srq2" value="c"> Allows pod to schedule on nodes tainted gpu=true:NoSchedule</label>
+        <label><input type="radio" name="srq2" value="d"> Removes the gpu=true taint from all nodes</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="requiredDuringScheduling with operator In and values [ssd, nvme] means: pod MUST schedule on a node where disk label is either 'ssd' OR 'nvme'. Hard rule — Pending if no match.">
+      <p>3. What scheduling rule does this affinity define?</p>
+      <pre class="quiz-code">affinity:
+  nodeAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      nodeSelectorTerms:
+      - matchExpressions:
+        - key: disk
+          operator: In
+          values:
+          - ssd
+          - nvme</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="srq3" value="a"> Prefer nodes with disk=ssd but schedule anywhere if unavailable</label>
+        <label><input type="radio" name="srq3" value="b"> Must schedule on nodes where disk=ssd AND disk=nvme both exist</label>
+        <label><input type="radio" name="srq3" value="c"> Avoid nodes with disk=ssd or disk=nvme</label>
+        <label><input type="radio" name="srq3" value="d"> Must schedule on a node where disk label is ssd OR nvme — stays Pending if none match</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('sch-q2')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('sch-q2')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="sch-q2-score"></div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <!-- QUIZ 3 — Write the Command -->
+  <h2>🧠 Quiz — Part 3: Write the Command</h2>
+
+  <div class="quiz" data-quiz="sch-q3">
+    <h3>Scheduling — Command Writing</h3>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="kubectl taint node format: node-name key=value:effect. The effect must be one of NoSchedule, PreferNoSchedule, or NoExecute.">
+      <p>1. Add taint <code>env=prod:NoSchedule</code> to node <code>worker-1</code>. Which command?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="swq1" value="a"> kubectl label node worker-1 env=prod:NoSchedule</label>
+        <label><input type="radio" name="swq1" value="b"> kubectl taint node worker-1 env=prod:NoSchedule</label>
+        <label><input type="radio" name="swq1" value="c"> kubectl annotate node worker-1 taint=env:prod:NoSchedule</label>
+        <label><input type="radio" name="swq1" value="d"> kubectl set taint worker-1 env=prod --effect=NoSchedule</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="To remove a taint, append a trailing dash (-) to the full taint key=value:effect. Same pattern as removing labels.">
+      <p>2. Remove taint <code>env=prod:NoSchedule</code> from <code>worker-1</code>. Which command?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="swq2" value="a"> kubectl taint node worker-1 env=prod:NoSchedule --remove</label>
+        <label><input type="radio" name="swq2" value="b"> kubectl untaint node worker-1 env=prod:NoSchedule</label>
+        <label><input type="radio" name="swq2" value="c"> kubectl taint node worker-1 env=prod:NoSchedule-</label>
+        <label><input type="radio" name="swq2" value="d"> kubectl delete taint worker-1 env=prod</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="a"
+         data-explanation="kubectl label node adds a label to a node. Labels are used by nodeSelector and node affinity rules to target specific nodes.">
+      <p>3. Label node <code>worker-2</code> with <code>tier=frontend</code>. Which command?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="swq3" value="a"> kubectl label node worker-2 tier=frontend</label>
+        <label><input type="radio" name="swq3" value="b"> kubectl annotate node worker-2 tier=frontend</label>
+        <label><input type="radio" name="swq3" value="c"> kubectl taint node worker-2 tier=frontend</label>
+        <label><input type="radio" name="swq3" value="d"> kubectl set label node worker-2 tier=frontend</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="kubectl describe node shows Taints section clearly. kubectl get node -o yaml also works but describe is faster to read in the exam.">
+      <p>4. Check what taints are set on <code>worker-1</code>. Which command?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="swq4" value="a"> kubectl get taint worker-1</label>
+        <label><input type="radio" name="swq4" value="b"> kubectl get node worker-1 --show-taints</label>
+        <label><input type="radio" name="swq4" value="c"> kubectl taint node worker-1 --list</label>
+        <label><input type="radio" name="swq4" value="d"> kubectl describe node worker-1 | grep Taint</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="Static pods are created by dropping manifests in /etc/kubernetes/manifests/. kubelet auto-creates them. The pod name will have the node name appended.">
+      <p>5. Create a static pod named <code>web</code> using image <code>nginx</code> on the control plane node. Which approach?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="swq5" value="a"> kubectl run web --image=nginx --static=true</label>
+        <label><input type="radio" name="swq5" value="b"> Create /etc/kubernetes/manifests/web.yaml with pod spec — kubelet auto-creates it</label>
+        <label><input type="radio" name="swq5" value="c"> kubectl apply -f web.yaml --node=controlplane</label>
+        <label><input type="radio" name="swq5" value="d"> kubectl create pod web --image=nginx --static --node=controlplane</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('sch-q3')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('sch-q3')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="sch-q3-score"></div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>📖 Primary Source</h2>
+  <p>
+    <a href="https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/" target="_blank">
+      kubernetes.io — Taints &amp; Tolerations
+    </a> &nbsp;|&nbsp;
+    <a href="https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/" target="_blank">
+      kubernetes.io — Assign Pods to Nodes
+    </a> &nbsp;|&nbsp;
+    <a href="https://kubernetes.io/docs/tasks/configure-pod-container/assign-memory-resource/" target="_blank">
+      kubernetes.io — Resource Limits
+    </a>
+  </p>
+
+  <div class="callout callout-tip">
+    <strong>💬 Ask your teacher!</strong>
+    Want deeper examples on PodDisruptionBudgets, Priority Classes,
+    or advanced affinity combinations? Ask a follow-up!
+  </div>
+
+  <nav class="lesson-nav">
+    <a href="0008-cluster-upgrade.html">← Lesson 8: Cluster Upgrade</a>
+    <a href="0010-configmaps-secrets.html">Lesson 10: ConfigMaps &amp; Secrets →</a>
+  </nav>
+
+</div>
+</body>
+</html>

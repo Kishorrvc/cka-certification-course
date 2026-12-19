@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 12 — Troubleshooting Node & Cluster Failures | CKA Course</title>
+  <link rel="stylesheet" href="../assets/style.css">
+  <script src="../assets/quiz.js" defer></script>
+  <style>
+    .finish-banner {
+      background: linear-gradient(135deg, #326ce5, #1a3a6b);
+      color: white;
+      border-radius: 12px;
+      padding: 2rem;
+      text-align: center;
+      margin: 3rem 0 2rem;
+    }
+    .finish-banner h2 {
+      color: white;
+      border: none;
+      font-size: 1.8rem;
+      margin-bottom: 0.5rem;
+    }
+    .finish-banner p { opacity: 0.9; margin: 0; }
+  </style>
+</head>
+<body>
+<div class="page">
+
+  <!-- ── Header ── -->
+  <header class="lesson-header">
+    <div class="breadcrumb">
+      <a href="../index.html">⎈ CKA Course</a> › Troubleshooting
+    </div>
+    <h1>Troubleshooting — Node &amp; Cluster Failures</h1>
+    <div class="meta">
+      <span>📘 Lesson 12 of 12 — FINAL</span>
+      <span>⏱ ~50 min</span>
+      <span>🎯 Domain 5: Troubleshooting <span class="exam-weight">30%</span></span>
+    </div>
+  </header>
+
+  <div class="progress-bar"><div class="progress-bar-fill" style="width:100%"></div></div>
+
+  <div class="callout callout-info">
+    <strong>🎯 Lesson Goal</strong>
+    Diagnose and fix node failures, control plane component failures,
+    networking issues, and worker node problems. These scenarios appear
+    heavily in the CKA exam's 30% Troubleshooting domain.
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>1. Node Troubleshooting — First Steps</h2>
+
+  <pre><code># Step 1 — check node status
+kubectl get nodes
+# NAME            STATUS     ROLES           AGE
+# controlplane    Ready      control-plane   10d
+# worker-1        NotReady   worker          10d  ← problem!
+# worker-2        Ready      worker          10d
+
+# Step 2 — describe the NotReady node
+kubectl describe node worker-1</code></pre>
+
+  <h3>Node Conditions — What to Look For</h3>
+  <pre><code>kubectl describe node worker-1 | grep -A20 Conditions
+
+# Conditions:
+# Type                 Status   Reason
+# ----                 ------   ------
+# MemoryPressure       False    ✅ enough memory
+# DiskPressure         False    ✅ enough disk
+# PIDPressure          False    ✅ enough processes
+# Ready                False    ← NOT ready!
+#   Message: kubelet stopped posting node status</code></pre>
+
+  <table>
+    <thead><tr><th>Condition</th><th>True means</th><th>Action</th></tr></thead>
+    <tbody>
+      <tr><td><code>Ready=False</code></td><td>Node unhealthy</td><td>Check kubelet on node</td></tr>
+      <tr><td><code>MemoryPressure=True</code></td><td>Node low on memory</td><td>Free memory / add RAM</td></tr>
+      <tr><td><code>DiskPressure=True</code></td><td>Node low on disk</td><td>Free disk space</td></tr>
+      <tr><td><code>PIDPressure=True</code></td><td>Too many processes</td><td>Kill processes</td></tr>
+      <tr><td><code>NetworkUnavailable=True</code></td><td>CNI issue</td><td>Check CNI plugin</td></tr>
+    </tbody>
+  </table>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>2. Scenario: Worker Node NotReady</h2>
+
+  <p>Most common cause — <strong>kubelet is down</strong> on the worker node.</p>
+
+  <pre><code># From control plane — node is NotReady
+kubectl get nodes
+# worker-1   NotReady
+
+# SSH into the worker node
+ssh worker-1
+
+# Check kubelet status
+systemctl status kubelet
+# ● kubelet.service
+#    Loaded: loaded
+#    Active: inactive (dead)   ← kubelet stopped! ❌
+
+# Fix: restart kubelet
+systemctl restart kubelet
+systemctl enable kubelet      # ensure it starts on reboot
+
+# Verify
+systemctl status kubelet
+# Active: active (running) ✅
+
+# Back on control plane — verify node recovers
+kubectl get nodes
+# worker-1   Ready  ✅</code></pre>
+
+  <h3>kubelet Logs — Deeper Investigation</h3>
+  <pre><code># View kubelet logs
+journalctl -u kubelet -n 50         # last 50 lines
+journalctl -u kubelet --since "1h"  # last 1 hour
+journalctl -u kubelet -f            # follow live
+
+# Common kubelet errors:
+# "failed to get node info" → API server unreachable
+# "certificate expired"     → TLS cert issue
+# "failed to load config"   → kubelet config broken</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>3. Scenario: Control Plane Component Failure</h2>
+
+  <p>
+    Control plane components (kube-apiserver, scheduler, controller-manager, etcd)
+    run as <strong>static pods</strong>. Check them in <code>kube-system</code>.
+  </p>
+
+  <pre><code># Check all control plane pods
+kubectl get pods -n kube-system
+# NAME                              READY   STATUS
+# etcd-controlplane                 1/1     Running   ✅
+# kube-apiserver-controlplane       0/1     Error     ← broken!
+# kube-controller-manager-...       1/1     Running   ✅
+# kube-scheduler-...                1/1     Running   ✅
+
+# Check logs of broken component
+kubectl logs kube-apiserver-controlplane -n kube-system
+# or if API server is down (can't use kubectl):
+cat /var/log/pods/kube-system_kube-apiserver*/kube-apiserver/*.log</code></pre>
+
+  <h3>Fix Static Pod Issues</h3>
+  <pre><code># Static pod manifests live here
+ls /etc/kubernetes/manifests/
+# etcd.yaml
+# kube-apiserver.yaml         ← edit this to fix apiserver
+# kube-controller-manager.yaml
+# kube-scheduler.yaml
+
+# Common fix — wrong flag in manifest
+vi /etc/kubernetes/manifests/kube-apiserver.yaml
+# Fix the error (wrong port, wrong cert path, typo in flag)
+# kubelet auto-restarts the pod after save ✅
+
+# Watch it recover
+watch kubectl get pods -n kube-system</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>4. Scenario: kube-apiserver Down</h2>
+
+  <p>
+    When API server is down — <code>kubectl</code> itself stops working!
+    You must diagnose directly on the control plane node.
+  </p>
+
+  <pre><code># kubectl fails
+kubectl get nodes
+# The connection to the server was refused ← API server down!
+
+# SSH into control plane node
+ssh controlplane
+
+# Check static pod manifest
+cat /etc/kubernetes/manifests/kube-apiserver.yaml | grep -E "port|etcd|cert"
+
+# Check if container is running
+crictl ps | grep apiserver          # containerd
+# or
+docker ps | grep apiserver          # docker runtime
+
+# Check logs directly
+crictl logs &lt;container-id&gt;
+
+# Most common fix — wrong etcd endpoint or cert path
+vi /etc/kubernetes/manifests/kube-apiserver.yaml
+# fix → kubelet restarts apiserver → kubectl works again ✅</code></pre>
+
+  <div class="callout callout-danger">
+    <strong>🚨 API Server Down = kubectl blind!</strong>
+    When kube-apiserver is down, kubectl doesn't work at all.
+    You MUST SSH into the control plane and work with files directly.
+    Use <code>crictl</code> (not docker/kubectl) to inspect containers.
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>5. Scenario: kube-scheduler Not Working</h2>
+
+  <pre><code># Symptom: pods stay Pending forever despite available nodes
+kubectl get pods
+# NAME    STATUS
+# myapp   Pending   ← stuck even though nodes are Ready!
+
+# Check scheduler
+kubectl get pods -n kube-system | grep scheduler
+# kube-scheduler-controlplane   0/1   CrashLoopBackOff ← broken!
+
+# Fix: check scheduler manifest
+kubectl logs kube-scheduler-controlplane -n kube-system
+# Error: flag --config: file not found
+
+vi /etc/kubernetes/manifests/kube-scheduler.yaml
+# Fix wrong config file path → scheduler restarts → pods schedule ✅</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>6. Scenario: etcd Issues</h2>
+
+  <pre><code># Symptom: kubectl commands hang or return errors
+kubectl get nodes
+# Error: etcdserver: request timed out
+
+# Check etcd pod
+kubectl get pods -n kube-system | grep etcd
+# etcd-controlplane   0/1   Error
+
+# Check etcd logs
+kubectl logs etcd-controlplane -n kube-system | tail -20
+# "failed to find database"  ← data dir issue
+# "certificate expired"      ← cert issue
+
+# Fix: check etcd manifest for correct data-dir
+kubectl describe pod etcd-controlplane -n kube-system | grep data-dir
+
+# If data corrupted → restore from backup (Lesson 7!)</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>7. Scenario: Networking / CNI Issues</h2>
+
+  <pre><code># Symptom: pods can't communicate with each other
+# Node shows NetworkUnavailable=True
+
+kubectl describe node worker-1 | grep -A3 NetworkUnavailable
+# NetworkUnavailable   True
+# Message: Flannel is not running
+
+# Check CNI pods (usually in kube-system)
+kubectl get pods -n kube-system | grep -E "flannel|calico|weave|cilium"
+# kube-flannel-ds-abc   0/1   Error ← CNI broken!
+
+# Fix: restart CNI pod
+kubectl delete pod kube-flannel-ds-abc -n kube-system
+# DaemonSet recreates it automatically ✅
+
+# Test pod connectivity after fix
+kubectl run test1 --image=busybox --restart=Never \
+  -- sleep 3600
+kubectl run test2 --image=busybox --restart=Never \
+  -- sleep 3600
+
+kubectl exec test1 -- ping $(kubectl get pod test2 -o jsonpath='{.status.podIP}')
+# PING 10.244.1.5: 64 bytes ← connectivity restored ✅</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>8. Scenario: Certificate Expiry</h2>
+
+  <pre><code># Symptom: kubectl returns "x509: certificate has expired"
+kubectl get nodes
+# error: certificate has expired or is not yet valid
+
+# Check cert expiry
+kubeadm certs check-expiration
+# CERTIFICATE                EXPIRES                  RESIDUAL TIME
+# admin.conf                 Jan 15, 2024 10:00 UTC   &lt;invalid&gt;  ← expired!
+# apiserver                  Jan 15, 2024 10:00 UTC   &lt;invalid&gt;
+
+# Renew all certificates
+kubeadm certs renew all
+
+# Restart control plane components to pick up new certs
+kubectl delete pod -n kube-system \
+  -l component=kube-apiserver
+kubectl delete pod -n kube-system \
+  -l component=kube-controller-manager
+kubectl delete pod -n kube-system \
+  -l component=kube-scheduler</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>9. Scenario: Node Disk Pressure</h2>
+
+  <pre><code># Node shows DiskPressure — pods being evicted!
+kubectl describe node worker-1 | grep DiskPressure
+# DiskPressure   True   ← low disk!
+
+# SSH into node — find what's consuming disk
+ssh worker-1
+df -h                           # disk usage overview
+du -sh /var/lib/docker/*        # docker layers
+du -sh /var/log/*               # logs
+
+# Fix: clean up unused images
+crictl rmi --prune               # remove unused images
+# or
+docker system prune -f           # if docker runtime
+
+# Clean old logs
+journalctl --vacuum-size=100M    # keep only 100MB of logs
+
+# Back on control plane — verify pressure gone
+kubectl describe node worker-1 | grep DiskPressure
+# DiskPressure   False  ✅</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>10. Full Troubleshooting Reference — Node vs App</h2>
+
+  <table>
+    <thead><tr><th>Symptom</th><th>Level</th><th>First Command</th><th>Likely Fix</th></tr></thead>
+    <tbody>
+      <tr><td>Node NotReady</td><td>Node</td><td><code>systemctl status kubelet</code></td><td>Restart kubelet</td></tr>
+      <tr><td>Pods stay Pending</td><td>Cluster</td><td><code>kubectl get pods -n kube-system</code></td><td>Fix scheduler</td></tr>
+      <tr><td>kubectl not working</td><td>Cluster</td><td>SSH → <code>crictl ps | grep apiserver</code></td><td>Fix apiserver manifest</td></tr>
+      <tr><td>Pod CrashLoopBackOff</td><td>App</td><td><code>kubectl logs --previous</code></td><td>Fix app/config</td></tr>
+      <tr><td>Service unreachable</td><td>App</td><td><code>kubectl get endpoints</code></td><td>Fix selector labels</td></tr>
+      <tr><td>Pods can't talk</td><td>Network</td><td><code>kubectl get pods -n kube-system</code></td><td>Fix CNI pod</td></tr>
+      <tr><td>DiskPressure</td><td>Node</td><td><code>df -h</code> on node</td><td>Clean disk/images</td></tr>
+      <tr><td>OOMKilled</td><td>App</td><td><code>kubectl describe pod</code></td><td>Increase memory limit</td></tr>
+      <tr><td>ImagePullBackOff</td><td>App</td><td><code>kubectl describe pod</code></td><td>Fix image name</td></tr>
+      <tr><td>Certificate expired</td><td>Cluster</td><td><code>kubeadm certs check-expiration</code></td><td><code>kubeadm certs renew all</code></td></tr>
+    </tbody>
+  </table>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>11. Complete Exam Troubleshooting Cheat Sheet</h2>
+
+  <pre><code"># ── Node Level ──────────────────────────────────
+kubectl get nodes                          # node status overview
+kubectl describe node &lt;name&gt;               # conditions + events
+ssh &lt;node&gt;
+  systemctl status kubelet                 # is kubelet running?
+  systemctl restart kubelet                # fix it
+  journalctl -u kubelet -n 50             # kubelet logs
+  df -h                                    # disk usage
+  free -h                                  # memory usage
+  crictl ps                                # running containers
+  crictl logs &lt;id&gt;                         # container logs
+
+# ── Control Plane ────────────────────────────────
+kubectl get pods -n kube-system            # all control plane pods
+kubectl logs &lt;cp-pod&gt; -n kube-system       # component logs
+ls /etc/kubernetes/manifests/              # static pod manifests
+vi /etc/kubernetes/manifests/&lt;name&gt;.yaml   # fix and save → auto-restart
+kubeadm certs check-expiration             # cert validity
+kubeadm certs renew all                    # renew certs
+
+# ── Networking ───────────────────────────────────
+kubectl get pods -n kube-system | grep -E "flannel|calico|weave"
+kubectl describe node | grep NetworkUnavailable
+kubectl run test --image=busybox --rm -it --restart=Never \
+  -- nslookup kubernetes.default            # DNS test
+kubectl run test --image=busybox --rm -it --restart=Never \
+  -- wget -qO- http://&lt;svc&gt;:&lt;port&gt;         # svc connectivity
+
+# ── etcd ─────────────────────────────────────────
+kubectl get pods -n kube-system | grep etcd
+kubectl logs etcd-controlplane -n kube-system
+ETCDCTL_API=3 etcdctl endpoint health \
+  --cacert=... --cert=... --key=...         # etcd health check</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <!-- QUIZ 1 -->
+  <h2>🧠 Quiz — Part 1: Concepts</h2>
+
+  <div class="quiz" data-quiz="node-q1">
+    <h3>Node &amp; Cluster Troubleshooting — Concepts</h3>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="When kube-apiserver is down, kubectl cannot work at all — it talks to the API server. SSH into the control plane and use crictl to inspect containers directly.">
+      <p>1. <code>kubectl get nodes</code> returns "connection refused". What is likely wrong and what do you do?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="nq1" value="a"> Worker nodes are down — SSH into each worker and restart kubelet</label>
+        <label><input type="radio" name="nq1" value="b"> kube-apiserver is down — SSH into control plane and check /etc/kubernetes/manifests/kube-apiserver.yaml</label>
+        <label><input type="radio" name="nq1" value="c"> Your kubeconfig is wrong — run kubectl config use-context</label>
+        <label><input type="radio" name="nq1" value="d"> etcd is down — restore from backup immediately</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="Node NotReady with 'kubelet stopped posting node status' = kubelet is down. SSH into the node and restart kubelet with systemctl restart kubelet.">
+      <p>2. Node shows <code>NotReady</code>. <code>kubectl describe node</code> shows "kubelet stopped posting node status". What is the fix?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="nq2" value="a"> Delete and re-create the node</label>
+        <label><input type="radio" name="nq2" value="b"> Restart kube-proxy on the node</label>
+        <label><input type="radio" name="nq2" value="c"> SSH into the node and run systemctl restart kubelet</label>
+        <label><input type="radio" name="nq2" value="d"> Drain the node and uncordon it</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="Pods staying Pending with available nodes = scheduler not working. Check kube-scheduler pod in kube-system. If it's crashed, fix its static pod manifest.">
+      <p>3. All pods are Pending but nodes are Ready and have free resources. What do you check first?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="nq3" value="a"> Check pod resource requests — they might be too high</label>
+        <label><input type="radio" name="nq3" value="b"> Check if nodes have correct labels for pod affinity</label>
+        <label><input type="radio" name="nq3" value="c"> Check if CoreDNS is running in kube-system</label>
+        <label><input type="radio" name="nq3" value="d"> Check kube-scheduler pod in kube-system namespace</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="a"
+         data-explanation="journalctl -u kubelet shows systemd service logs for kubelet. This reveals why kubelet failed — config errors, cert issues, API server unreachable etc.">
+      <p>4. kubelet is running but node is still NotReady. Where do you look for more details?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="nq4" value="a"> journalctl -u kubelet -n 50</label>
+        <label><input type="radio" name="nq4" value="b"> kubectl logs node/worker-1</label>
+        <label><input type="radio" name="nq4" value="c"> cat /var/log/kube-system.log</label>
+        <label><input type="radio" name="nq4" value="d"> kubectl describe pod kubelet-worker-1 -n kube-system</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="DiskPressure=True means node is low on disk space. K8s starts evicting pods. Fix: SSH in, run df -h to find usage, clean up unused images with crictl rmi --prune.">
+      <p>5. Node shows <code>DiskPressure=True</code> and pods are being evicted. What is happening and how do you fix it?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="nq5" value="a"> Node memory is full — restart kubelet to free memory</label>
+        <label><input type="radio" name="nq5" value="b"> Node disk is full — SSH in, clean unused images and logs</label>
+        <label><input type="radio" name="nq5" value="c"> Too many pods — drain some pods to other nodes</label>
+        <label><input type="radio" name="nq5" value="d"> Node CPU is throttled — reduce pod resource limits</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="kubeadm certs check-expiration shows all certificate expiry dates. When certs expire, kubectl returns x509 errors and cluster components stop trusting each other.">
+      <p>6. kubectl returns "x509: certificate has expired". What command checks all certificate expiry dates?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="nq6" value="a"> kubectl get certs --all-namespaces</label>
+        <label><input type="radio" name="nq6" value="b"> openssl x509 -in /etc/kubernetes/pki/ca.crt -noout -dates</label>
+        <label><input type="radio" name="nq6" value="c"> kubeadm certs check-expiration</label>
+        <label><input type="radio" name="nq6" value="d"> kubectl describe secret -n kube-system | grep expiry</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('node-q1')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('node-q1')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="node-q1-score"></div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <!-- QUIZ 2 — Diagnose -->
+  <h2>🧠 Quiz — Part 2: Diagnose the Scenario</h2>
+
+  <div class="quiz" data-quiz="node-q2">
+    <h3>Node Troubleshooting — Read the Output</h3>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="kube-scheduler is CrashLoopBackOff which means pods cannot be scheduled — they stay Pending. Check scheduler logs and fix its static pod manifest in /etc/kubernetes/manifests/.">
+      <p>1. All new pods are Pending. You run this. What is causing it and how do you fix it?</p>
+      <pre class="quiz-code">kubectl get pods -n kube-system
+# etcd-controlplane              1/1   Running
+# kube-apiserver-controlplane    1/1   Running
+# kube-controller-manager-...    1/1   Running
+# kube-scheduler-controlplane    0/1   CrashLoopBackOff  ←</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="dnq1" value="a"> etcd is corrupted — restore from backup</label>
+        <label><input type="radio" name="dnq1" value="b"> Scheduler is broken — check logs and fix /etc/kubernetes/manifests/kube-scheduler.yaml</label>
+        <label><input type="radio" name="dnq1" value="c"> API server is overloaded — restart it</label>
+        <label><input type="radio" name="dnq1" value="d"> Nodes have wrong labels — re-label them</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="NetworkUnavailable=True + Flannel not running = CNI plugin failure. Pod-to-pod communication is broken. Fix: delete the broken flannel pod — DaemonSet recreates it.">
+      <p>2. Pods on different nodes can't communicate. You see this. What is the fix?</p>
+      <pre class="quiz-code">kubectl describe node worker-1 | grep NetworkUnavailable
+# NetworkUnavailable   True   Flannel is not running
+
+kubectl get pods -n kube-system | grep flannel
+# kube-flannel-ds-abc   0/1   Error</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="dnq2" value="a"> Restart kubelet on all worker nodes</label>
+        <label><input type="radio" name="dnq2" value="b"> Apply a NetworkPolicy to allow pod communication</label>
+        <label><input type="radio" name="dnq2" value="c"> Reinstall Kubernetes networking from scratch</label>
+        <label><input type="radio" name="dnq2" value="d"> Delete the broken flannel pod — DaemonSet recreates it automatically</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="a"
+         data-explanation="kubelet inactive (dead) = node NotReady. Fix: systemctl restart kubelet && systemctl enable kubelet. Enable ensures it starts automatically after node reboot.">
+      <p>3. You SSH into worker-1 and see this. What do you run to fix it?</p>
+      <pre class="quiz-code">systemctl status kubelet
+# ● kubelet.service
+#    Active: inactive (dead)
+#    Process: ExecStart=/usr/bin/kubelet (code=exited, status=1)</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="dnq3" value="a"> systemctl restart kubelet && systemctl enable kubelet</label>
+        <label><input type="radio" name="dnq3" value="b"> kubectl restart node worker-1</label>
+        <label><input type="radio" name="dnq3" value="c"> kubeadm reset && kubeadm join</label>
+        <label><input type="radio" name="dnq3" value="d"> reboot the node</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('node-q2')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('node-q2')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="node-q2-score"></div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <!-- QUIZ 3 -->
+  <h2>🧠 Quiz — Part 3: Write the Command</h2>
+
+  <div class="quiz" data-quiz="node-q3">
+    <h3>Node &amp; Cluster — Command Writing</h3>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="journalctl -u kubelet is the standard way to view kubelet service logs on a Linux node. -f follows live, -n 50 shows last 50 lines, --since is time-based.">
+      <p>1. You need to see the last 50 lines of kubelet logs on a worker node. Which command (run on the node)?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="nwq1" value="a"> kubectl logs kubelet -n kube-system --tail=50</label>
+        <label><input type="radio" name="nwq1" value="b"> cat /var/log/kubelet.log | tail -50</label>
+        <label><input type="radio" name="nwq1" value="c"> journalctl -u kubelet -n 50</label>
+        <label><input type="radio" name="nwq1" value="d"> systemctl logs kubelet --lines=50</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="kubeadm certs renew all renews ALL cluster certificates at once. After renewing, control plane static pods need restart to pick up new certs.">
+      <p>2. All cluster certificates have expired. Which command renews them all at once?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="nwq2" value="a"> kubectl renew certs --all</label>
+        <label><input type="radio" name="nwq2" value="b"> kubeadm certs renew all</label>
+        <label><input type="radio" name="nwq2" value="c"> openssl renew --kubernetes --all</label>
+        <label><input type="radio" name="nwq2" value="d"> kubeadm upgrade certs --renew</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="crictl ps lists running containers on a node using the CRI (Container Runtime Interface). Use this when kubectl is unavailable (API server down). crictl is runtime-agnostic.">
+      <p>3. kube-apiserver is down and kubectl doesn't work. How do you check if the apiserver container is running on the control plane node?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="nwq3" value="a"> kubectl get pod kube-apiserver -n kube-system</label>
+        <label><input type="radio" name="nwq3" value="b"> systemctl status kube-apiserver</label>
+        <label><input type="radio" name="nwq3" value="c"> cat /etc/kubernetes/manifests/kube-apiserver.yaml</label>
+        <label><input type="radio" name="nwq3" value="d"> crictl ps | grep apiserver</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="a"
+         data-explanation="crictl rmi --prune removes all unused container images from the node. This frees up disk space when DiskPressure occurs. It's the containerd equivalent of docker image prune.">
+      <p>4. A node has DiskPressure. You need to free disk space by removing unused container images. Which command (on the node)?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="nwq4" value="a"> crictl rmi --prune</label>
+        <label><input type="radio" name="nwq4" value="b"> kubectl delete images --all --node=worker-1</label>
+        <label><input type="radio" name="nwq4" value="c"> rm -rf /var/lib/containerd/images</label>
+        <label><input type="radio" name="nwq4" value="d"> containerd prune --all</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('node-q3')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('node-q3')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="node-q3-score"></div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>📖 Primary Source</h2>
+  <p>
+    <a href="https://kubernetes.io/docs/tasks/debug/debug-cluster/" target="_blank">
+      kubernetes.io — Troubleshoot Clusters
+    </a> &nbsp;|&nbsp;
+    <a href="https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/" target="_blank">
+      kubernetes.io — Debugging with crictl
+    </a>
+  </p>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <div class="finish-banner">
+    <h2>🎉 Course Complete!</h2>
+    <p>You have covered all 12 lessons and all 5 CKA exam domains.</p>
+    <p style="margin-top:0.5rem">Review the Q&amp;A reference, practice on killer.sh, and you are ready! ⎈</p>
+  </div>
+
+  <div class="callout callout-tip">
+    <strong>🎯 Final Exam Tips</strong>
+    <ol style="margin-top:0.5rem">
+      <li>Set alias: <code>alias k=kubectl</code> at start of exam</li>
+      <li>Always <code>kubectl config use-context</code> before each task</li>
+      <li>Use <code>--dry-run=client -o yaml</code> to generate YAML fast</li>
+      <li>Check <code>kubectl describe pod</code> Events first for any failure</li>
+      <li>Empty endpoints = selector mismatch — always check this!</li>
+      <li>Practice on <a href="https://killer.sh" target="_blank">killer.sh</a> before exam day</li>
+    </ol>
+  </div>
+
+  <nav class="lesson-nav">
+    <a href="0011-troubleshooting-apps.html">← Lesson 11: Troubleshooting Apps</a>
+    <a href="../index.html">⎈ Back to Course Index</a>
+  </nav>
+
+</div>
+</body>
+</html>

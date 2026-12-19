@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 1 — Kubernetes Architecture | CKA Course</title>
+  <link rel="stylesheet" href="../assets/style.css">
+  <script src="../assets/quiz.js" defer></script>
+</head>
+<body>
+<div class="page">
+
+  <!-- Header -->
+  <header class="lesson-header">
+    <div class="breadcrumb">
+      <a href="../index.html">⎈ CKA Course</a> › Cluster Architecture
+    </div>
+    <h1>Kubernetes Architecture — The Big Picture</h1>
+    <div class="meta">
+      <span>📘 Lesson 1 of 10</span>
+      <span>⏱ ~20 min</span>
+      <span>🎯 Domain 1: Cluster Architecture <span class="exam-weight">25%</span></span>
+    </div>
+  </header>
+
+  <!-- Progress -->
+  <div class="progress-bar"><div class="progress-bar-fill" style="width:10%"></div></div>
+
+  <!-- Goal -->
+  <div class="callout callout-info">
+    <strong>🎯 Lesson Goal</strong>
+    After this lesson you will be able to name every Kubernetes control plane and node component,
+    describe what each one does, and answer architecture questions in the CKA exam confidently.
+  </div>
+
+  <!-- Section 1 -->
+  <h2>What is Kubernetes?</h2>
+  <p>
+    Kubernetes (K8s) is an open-source <strong>container orchestration platform</strong>.
+    It automates deploying, scaling, and managing containerised applications across a cluster of machines.
+  </p>
+  <p>
+    Think of it as an <em>operating system for your data centre</em> — you tell it <em>what</em> you want,
+    and Kubernetes figures out <em>how</em> to make it happen and keep it that way.
+  </p>
+
+  <!-- Section 2 -->
+  <h2>Cluster Anatomy</h2>
+  <p>A Kubernetes cluster has two types of machines:</p>
+
+  <table>
+    <thead><tr><th>Node Type</th><th>Also called</th><th>Responsibility</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Control Plane</strong></td><td>Master node</td><td>Manages the cluster — decisions, state, scheduling</td></tr>
+      <tr><td><strong>Worker Node</strong></td><td>Data plane</td><td>Runs your application workloads (Pods)</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout callout-tip">
+    <strong>💡 Exam Tip</strong>
+    In the CKA exam, questions about <em>where a component runs</em> (control plane vs worker) are very common.
+    Learn this table cold.
+  </div>
+
+  <!-- Section 3 -->
+  <h2>Control Plane Components</h2>
+  <p>These run on the control plane (master) node and are the <em>brain</em> of the cluster:</p>
+
+  <h3>1. kube-apiserver</h3>
+  <p>
+    The <strong>front door</strong> of Kubernetes. Every interaction — from <code>kubectl</code>,
+    other components, or external clients — goes through the API server. It validates requests,
+    updates etcd, and returns state.
+  </p>
+  <pre><code># All kubectl commands talk to kube-apiserver
+kubectl get pods  →  kube-apiserver  →  etcd</code></pre>
+
+  <h3>2. etcd</h3>
+  <p>
+    A distributed key-value store. It is the <strong>single source of truth</strong> for the entire
+    cluster state — every object (Pod, Service, ConfigMap, …) is stored here.
+  </p>
+  <div class="callout callout-danger">
+    <strong>⚠️ Exam Critical</strong>
+    etcd backup and restore is a guaranteed CKA topic. You will be asked to back up and restore etcd
+    using <code>etcdctl snapshot save</code>. We cover this in Lesson 7.
+  </div>
+
+  <h3>3. kube-scheduler</h3>
+  <p>
+    Watches for newly created Pods with no assigned node. It evaluates constraints
+    (resource requests, affinity, taints) and <strong>assigns each Pod to the best node</strong>.
+    It does not actually run Pods — it just decides <em>where</em> they go.
+  </p>
+
+  <h3>4. kube-controller-manager</h3>
+  <p>
+    Runs a bundle of <strong>control loops</strong> (controllers). Each controller watches the actual
+    state of the cluster and drives it toward the desired state:
+  </p>
+  <ul>
+    <li><strong>Node controller</strong> — detects and responds to node failures</li>
+    <li><strong>Replication controller</strong> — maintains the correct number of Pod replicas</li>
+    <li><strong>Endpoints controller</strong> — links Services to Pods</li>
+    <li><strong>ServiceAccount &amp; Token controllers</strong> — creates default accounts and tokens</li>
+  </ul>
+
+  <h3>5. cloud-controller-manager <em>(optional)</em></h3>
+  <p>
+    Runs cloud-provider-specific control loops (e.g. provisioning LoadBalancer IPs on AWS/GCP/Azure).
+    Not required in on-prem clusters.
+  </p>
+
+  <!-- Section 4 -->
+  <h2>Worker Node Components</h2>
+  <p>These run on <em>every</em> worker node:</p>
+
+  <h3>1. kubelet</h3>
+  <p>
+    The <strong>agent on every node</strong>. It watches the API server for Pods scheduled to its node,
+    instructs the container runtime to start/stop containers, and reports status back.
+  </p>
+  <pre><code># kubelet is a systemd service, not a Pod
+systemctl status kubelet</code></pre>
+
+  <h3>2. kube-proxy</h3>
+  <p>
+    Maintains <strong>network rules</strong> on each node (using iptables/ipvs). It enables
+    Pods to reach Services across the cluster — the networking glue for Services.
+  </p>
+
+  <h3>3. Container Runtime</h3>
+  <p>
+    The software that actually <strong>runs containers</strong>. Kubernetes supports any
+    CRI-compliant runtime:
+  </p>
+  <ul>
+    <li><strong>containerd</strong> — most common today (default in kubeadm clusters)</li>
+    <li><strong>CRI-O</strong> — lightweight, used in OpenShift</li>
+    <li><code>docker</code> — no longer directly supported as of K8s 1.24+</li>
+  </ul>
+
+  <!-- Section 5 — Diagram -->
+  <h2>Architecture Diagram</h2>
+  <pre><code>┌─────────────────────────────────────┐
+│          CONTROL PLANE               │
+│                                     │
+│  ┌─────────────┐  ┌───────────────┐ │
+│  │ kube-        │  │     etcd      │ │
+│  │ apiserver   │  │  (state store)│ │
+│  └──────┬──────┘  └───────────────┘ │
+│         │                           │
+│  ┌──────┴──────┐  ┌───────────────┐ │
+│  │ kube-       │  │ kube-         │ │
+│  │ scheduler   │  │ controller-   │ │
+│  └─────────────┘  │ manager       │ │
+│                   └───────────────┘ │
+└─────────────────────────────────────┘
+            │  API calls
+┌───────────▼─────────────────────────┐
+│          WORKER NODE                │
+│                                     │
+│  ┌────────────┐  ┌────────────────┐ │
+│  │  kubelet   │  │  kube-proxy    │ │
+│  └────────────┘  └────────────────┘ │
+│                                     │
+│  ┌────────────────────────────────┐ │
+│  │   Container Runtime (containerd)│ │
+│  └────────────────────────────────┘ │
+│                                     │
+│  ┌──────┐ ┌──────┐ ┌──────┐        │
+│  │ Pod  │ │ Pod  │ │ Pod  │  ...   │
+│  └──────┘ └──────┘ └──────┘        │
+└─────────────────────────────────────┘</code></pre>
+
+  <!-- Section 6 -->
+  <h2>How They Work Together — A Request Flow</h2>
+  <p>When you run <code>kubectl run nginx --image=nginx</code>:</p>
+  <ol>
+    <li><code>kubectl</code> → sends HTTP POST to <strong>kube-apiserver</strong></li>
+    <li><strong>kube-apiserver</strong> → validates &amp; persists Pod object to <strong>etcd</strong></li>
+    <li><strong>kube-scheduler</strong> → detects unscheduled Pod → picks a node → updates etcd via API server</li>
+    <li><strong>kubelet</strong> on the chosen node → sees new Pod assigned → tells <strong>containerd</strong> to pull image &amp; start container</li>
+    <li><strong>kubelet</strong> → reports Pod status back to API server → stored in etcd</li>
+  </ol>
+
+  <div class="callout callout-tip">
+    <strong>💡 Remember</strong>
+    Nothing talks to etcd directly except the kube-apiserver.
+    Every component goes through the API server — it is the single gateway.
+  </div>
+
+  <!-- Quick Reference -->
+  <h2>Quick Reference</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Runs On</th><th>One-line Role</th></tr></thead>
+    <tbody>
+      <tr><td><code>kube-apiserver</code></td><td>Control Plane</td><td>REST gateway — all cluster communication</td></tr>
+      <tr><td><code>etcd</code></td><td>Control Plane</td><td>Distributed KV store — cluster state</td></tr>
+      <tr><td><code>kube-scheduler</code></td><td>Control Plane</td><td>Assigns Pods to nodes</td></tr>
+      <tr><td><code>kube-controller-manager</code></td><td>Control Plane</td><td>Runs control loops — desired vs actual state</td></tr>
+      <tr><td><code>kubelet</code></td><td>Worker Node</td><td>Node agent — runs Pods</td></tr>
+      <tr><td><code>kube-proxy</code></td><td>Worker Node</td><td>Network rules for Services</td></tr>
+      <tr><td><code>container runtime</code></td><td>Worker Node</td><td>Actually runs containers (containerd)</td></tr>
+    </tbody>
+  </table>
+
+  <!-- Quiz -->
+  <h2>🧠 Knowledge Check</h2>
+
+  <div class="quiz" data-quiz="arch-quiz">
+
+    <h3>Quiz — Kubernetes Architecture</h3>
+
+    <div class="quiz-question" data-answer="b" data-explanation="etcd is the only persistent store — all other components are stateless and read/write through kube-apiserver.">
+      <p>1. Which component is the ONLY one that stores cluster state persistently?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="q1" value="a"> kube-apiserver</label>
+        <label><input type="radio" name="q1" value="b"> etcd</label>
+        <label><input type="radio" name="q1" value="c"> kube-controller-manager</label>
+        <label><input type="radio" name="q1" value="d"> kube-scheduler</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c" data-explanation="The scheduler selects the node. It does not run the Pod — kubelet does that.">
+      <p>2. A Pod is created but has no node assigned. Which component decides which node it goes to?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="q2" value="a"> kubelet</label>
+        <label><input type="radio" name="q2" value="b"> kube-controller-manager</label>
+        <label><input type="radio" name="q2" value="c"> kube-scheduler</label>
+        <label><input type="radio" name="q2" value="d"> kube-proxy</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d" data-explanation="kubelet is the node agent. It is a systemd service, not a Pod itself — it manages Pods on behalf of the control plane.">
+      <p>3. Which component runs on EVERY worker node and is responsible for starting containers?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="q3" value="a"> kube-proxy</label>
+        <label><input type="radio" name="q3" value="b"> kube-scheduler</label>
+        <label><input type="radio" name="q3" value="c"> kube-apiserver</label>
+        <label><input type="radio" name="q3" value="d"> kubelet</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="a" data-explanation="kube-proxy manages iptables/ipvs rules on each node so that traffic to a Service IP is forwarded to the correct Pod.">
+      <p>4. Which component enables Pods to communicate with Services across the cluster?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="q4" value="a"> kube-proxy</label>
+        <label><input type="radio" name="q4" value="b"> CoreDNS</label>
+        <label><input type="radio" name="q4" value="c"> kubelet</label>
+        <label><input type="radio" name="q4" value="d"> cloud-controller-manager</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="b" data-explanation="Nothing communicates directly with etcd except the kube-apiserver. This is a deliberate security and consistency design.">
+      <p>5. Which component is the ONLY one that communicates directly with etcd?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="q5" value="a"> kubelet</label>
+        <label><input type="radio" name="q5" value="b"> kube-apiserver</label>
+        <label><input type="radio" name="q5" value="c"> kube-scheduler</label>
+        <label><input type="radio" name="q5" value="d"> kube-controller-manager</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('arch-quiz')">Check Answers</button>
+  <div id="arch-quiz-score" style="margin-top:1rem;font-size:1.1rem;"></div>
+
+  <!-- Primary Source -->
+  <h2>📖 Primary Source</h2>
+  <p>
+    Read the official Kubernetes docs on cluster architecture — this is the exact source
+    you can open during the exam:
+    <a href="https://kubernetes.io/docs/concepts/architecture/" target="_blank">
+      kubernetes.io/docs/concepts/architecture/
+    </a>
+  </p>
+
+  <div class="callout callout-tip">
+    <strong>💬 Ask your teacher!</strong>
+    Unclear on any component? Ask a follow-up question — your AI teacher can explain any
+    part of this lesson in more depth, with examples or analogies.
+  </div>
+
+  <!-- Nav -->
+  <nav class="lesson-nav">
+    <a href="../index.html">← Course Index</a>
+    <a href="0002-kubectl-basics.html">Lesson 2: kubectl Basics →</a>
+  </nav>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 7 — etcd Backup & Restore | CKA Course</title>
+  <link rel="stylesheet" href="../assets/style.css">
+  <script src="../assets/quiz.js" defer></script>
+</head>
+<body>
+<div class="page">
+
+  <!-- ── Header ── -->
+  <header class="lesson-header">
+    <div class="breadcrumb">
+      <a href="../index.html">⎈ CKA Course</a> › Cluster Architecture
+    </div>
+    <h1>etcd Backup &amp; Restore</h1>
+    <div class="meta">
+      <span>📘 Lesson 7 of 10</span>
+      <span>⏱ ~35 min</span>
+      <span>🎯 Domain 1: Cluster Architecture <span class="exam-weight">25%</span></span>
+    </div>
+  </header>
+
+  <div class="progress-bar"><div class="progress-bar-fill" style="width:70%"></div></div>
+
+  <div class="callout callout-info">
+    <strong>🎯 Lesson Goal</strong>
+    Master etcd backup and restore — a <strong>guaranteed CKA exam task</strong>.
+    You will back up etcd using <code>etcdctl</code>, restore from a snapshot,
+    and restart the cluster correctly. Every step matters here.
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>1. What is etcd — Quick Recap</h2>
+
+  <p>
+    etcd is the <strong>single source of truth</strong> for your entire cluster.
+    Every object — Pods, Deployments, Services, Secrets, ConfigMaps — is stored here.
+  </p>
+
+  <pre><code>If etcd dies → entire cluster state is lost ❌
+If etcd is restored → cluster comes back exactly as it was ✅
+
+etcd backup = backup of your ENTIRE cluster state</code></pre>
+
+  <pre><code># etcd runs as a static Pod on the control plane node
+kubectl get pods -n kube-system | grep etcd
+# etcd-controlplane   1/1   Running   0   10d
+
+# Or as a systemd service on some clusters
+systemctl status etcd</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>2. etcdctl — The Tool</h2>
+
+  <p>
+    <code>etcdctl</code> is the CLI for etcd operations.
+    Always set <code>ETCDCTL_API=3</code> — the exam uses API version 3.
+  </p>
+
+  <pre><code># Always set this first — exam uses API v3
+export ETCDCTL_API=3
+
+# Verify etcdctl is available
+etcdctl version
+# etcdctl version: 3.5.x
+# API version: 3.5</code></pre>
+
+  <div class="callout callout-danger">
+    <strong>🚨 Critical — Always Use API v3</strong>
+    Without <code>ETCDCTL_API=3</code>, etcdctl defaults to v2 and commands
+    behave differently. Set this export at the start of every etcd task!
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>3. Find etcd Connection Details</h2>
+
+  <p>
+    Before backing up, you need 4 things from the etcd configuration:
+  </p>
+
+  <pre><code># Method 1 — describe the etcd pod (most reliable)
+kubectl describe pod etcd-controlplane -n kube-system
+
+# Look for these flags:
+# --listen-client-urls=https://127.0.0.1:2379     ← ENDPOINT
+# --cert-file=/etc/kubernetes/pki/etcd/server.crt ← CERT
+# --key-file=/etc/kubernetes/pki/etcd/server.key  ← KEY
+# --trusted-ca-file=/etc/kubernetes/pki/etcd/ca.crt ← CACERT</code></pre>
+
+  <pre><code># Method 2 — read the static pod manifest
+cat /etc/kubernetes/manifests/etcd.yaml | grep -E "listen-client|cert-file|key-file|trusted-ca"</code></pre>
+
+  <h3>The 4 Things You Need</h3>
+  <table>
+    <thead><tr><th>Flag</th><th>Typical Path</th><th>Purpose</th></tr></thead>
+    <tbody>
+      <tr><td><code>--endpoints</code></td><td><code>https://127.0.0.1:2379</code></td><td>etcd API address</td></tr>
+      <tr><td><code>--cacert</code></td><td><code>/etc/kubernetes/pki/etcd/ca.crt</code></td><td>CA certificate</td></tr>
+      <tr><td><code>--cert</code></td><td><code>/etc/kubernetes/pki/etcd/server.crt</code></td><td>Client certificate</td></tr>
+      <tr><td><code>--key</code></td><td><code>/etc/kubernetes/pki/etcd/server.key</code></td><td>Client key</td></tr>
+    </tbody>
+  </table>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>4. Take a Backup — etcdctl snapshot save</h2>
+
+  <pre><code>ETCDCTL_API=3 etcdctl snapshot save /opt/etcd-backup.db \
+  --endpoints=https://127.0.0.1:2379 \
+  --cacert=/etc/kubernetes/pki/etcd/ca.crt \
+  --cert=/etc/kubernetes/pki/etcd/server.crt \
+  --key=/etc/kubernetes/pki/etcd/server.key
+
+# Output:
+# {"level":"info","msg":"snapshot saved at /opt/etcd-backup.db"}
+# Snapshot saved at /opt/etcd-backup.db ✅</code></pre>
+
+  <pre><code># Verify the snapshot
+ETCDCTL_API=3 etcdctl snapshot status /opt/etcd-backup.db \
+  --write-out=table
+
+# Output:
+# +----------+----------+------------+------------+
+# |   HASH   | REVISION | TOTAL KEYS | TOTAL SIZE |
+# +----------+----------+------------+------------+
+# | abc12345 |     1234 |        456 |     2.1 MB |
+# +----------+----------+------------+------------+</code></pre>
+
+  <div class="callout callout-tip">
+    <strong>💡 Exam Tip — Backup Path</strong>
+    The exam usually specifies where to save the backup e.g.
+    <code>/opt/etcd-backup.db</code> or <code>/tmp/etcd-snapshot.db</code>.
+    Read the question carefully and use the exact path given!
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>5. Restore — etcdctl snapshot restore</h2>
+
+  <p>
+    Restoring is a <strong>multi-step process</strong> — not just one command.
+    Follow every step carefully.
+  </p>
+
+  <h3>Step 1 — Restore snapshot to a new data directory</h3>
+  <pre><code>ETCDCTL_API=3 etcdctl snapshot restore /opt/etcd-backup.db \
+  --data-dir=/var/lib/etcd-restore \
+  --endpoints=https://127.0.0.1:2379 \
+  --cacert=/etc/kubernetes/pki/etcd/ca.crt \
+  --cert=/etc/kubernetes/pki/etcd/server.crt \
+  --key=/etc/kubernetes/pki/etcd/server.key
+
+# Output:
+# {"level":"info","msg":"restored snapshot","path":"/var/lib/etcd-restore"}</code></pre>
+
+  <div class="callout callout-warn">
+    <strong>⚠️ New data directory!</strong>
+    Always restore to a NEW directory (e.g. <code>/var/lib/etcd-restore</code>)
+    — NOT the existing <code>/var/lib/etcd</code>.
+    You will point etcd to this new directory in the next step.
+  </div>
+
+  <h3>Step 2 — Update etcd manifest to use new data directory</h3>
+  <pre><code># Edit the etcd static pod manifest
+vi /etc/kubernetes/manifests/etcd.yaml
+
+# Find and update --data-dir:
+# BEFORE:
+#   - --data-dir=/var/lib/etcd
+
+# AFTER:
+#   - --data-dir=/var/lib/etcd-restore   ← new restore path
+
+# Also update the hostPath volume to match:
+# volumes:
+# - hostPath:
+#     path: /var/lib/etcd-restore        ← must match data-dir!
+#     type: DirectoryOrCreate
+#   name: etcd-data</code></pre>
+
+  <h3>Step 3 — Wait for etcd to restart</h3>
+  <pre><code># etcd is a static pod — kubelet auto-restarts it when manifest changes
+# Watch it restart
+watch kubectl get pods -n kube-system | grep etcd
+
+# Wait until STATUS = Running again
+# etcd-controlplane   1/1   Running   ✅
+
+# May take 1-2 minutes — be patient in the exam!</code></pre>
+
+  <h3>Step 4 — Verify cluster is back</h3>
+  <pre><code># Check all control plane components are running
+kubectl get pods -n kube-system
+
+# Check nodes are Ready
+kubectl get nodes
+
+# Check your workloads are restored
+kubectl get pods --all-namespaces</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>6. Static Pods — Why etcd Restarts Automatically</h2>
+
+  <p>
+    etcd runs as a <strong>static Pod</strong> — managed directly by kubelet,
+    not by the API server. Static pod manifests live in
+    <code>/etc/kubernetes/manifests/</code>.
+  </p>
+
+  <pre><code># Static pod manifests — kubelet watches this directory
+ls /etc/kubernetes/manifests/
+# etcd.yaml                  ← etcd static pod
+# kube-apiserver.yaml        ← API server static pod
+# kube-controller-manager.yaml
+# kube-scheduler.yaml
+
+# Edit any of these → kubelet automatically restarts that component
+# No kubectl apply needed — kubelet handles it!</code></pre>
+
+  <div class="callout callout-tip">
+    <strong>💡 Static Pod Trick</strong>
+    When you edit <code>/etc/kubernetes/manifests/etcd.yaml</code>,
+    kubelet detects the change and restarts the etcd pod automatically.
+    This is why you don't need to run any extra restart command!
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>7. External etcd — Different Setup</h2>
+
+  <p>
+    Some clusters run etcd <strong>outside</strong> the control plane
+    (external etcd topology). The backup process is the same but
+    connection details differ.
+  </p>
+
+  <pre><code># Check if etcd is external
+kubectl get pods -n kube-system | grep etcd
+# (no output) ← etcd is external!
+
+# Find etcd service on the etcd server
+ssh etcd-server
+systemctl status etcd
+
+# Find config
+cat /etc/etcd/etcd.conf
+# or
+ps aux | grep etcd   ← shows all flags including cert paths</code></pre>
+
+  <pre><code># Backup from external etcd
+ETCDCTL_API=3 etcdctl snapshot save /opt/etcd-backup.db \
+  --endpoints=https://192.168.1.100:2379 \  ← etcd server IP
+  --cacert=/etc/etcd/ca.crt \
+  --cert=/etc/etcd/server.crt \
+  --key=/etc/etcd/server.key</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>8. Full Exam Workflow — Complete Steps</h2>
+
+  <pre><code">########################################
+# BACKUP
+########################################
+
+# Step 1 — set API version
+export ETCDCTL_API=3
+
+# Step 2 — find cert paths
+kubectl describe pod etcd-controlplane -n kube-system | grep "\-\-"
+
+# Step 3 — take snapshot
+etcdctl snapshot save /opt/etcd-backup.db \
+  --endpoints=https://127.0.0.1:2379 \
+  --cacert=/etc/kubernetes/pki/etcd/ca.crt \
+  --cert=/etc/kubernetes/pki/etcd/server.crt \
+  --key=/etc/kubernetes/pki/etcd/server.key
+
+# Step 4 — verify
+etcdctl snapshot status /opt/etcd-backup.db --write-out=table
+
+
+########################################
+# RESTORE
+########################################
+
+# Step 1 — restore to new directory
+etcdctl snapshot restore /opt/etcd-backup.db \
+  --data-dir=/var/lib/etcd-restore
+
+# Step 2 — update etcd manifest
+vi /etc/kubernetes/manifests/etcd.yaml
+# change --data-dir to /var/lib/etcd-restore
+# change hostPath.path to /var/lib/etcd-restore
+
+# Step 3 — wait for restart
+watch kubectl get pods -n kube-system
+
+# Step 4 — verify
+kubectl get nodes
+kubectl get pods -A</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <!-- QUIZ 1 — Concepts -->
+  <h2>🧠 Quiz — Part 1: Concepts</h2>
+
+  <div class="quiz" data-quiz="etcd-q1">
+    <h3>etcd Backup &amp; Restore — Concepts</h3>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="etcd stores ALL cluster state — every Pod, Service, Deployment, Secret, ConfigMap, Node registration. It is the single source of truth. Losing etcd = losing entire cluster state.">
+      <p>1. Why is backing up etcd critical?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="eq1" value="a"> etcd stores container images so they can be restored quickly</label>
+        <label><input type="radio" name="eq1" value="b"> etcd stores ALL cluster state — Pods, Services, Secrets, everything</label>
+        <label><input type="radio" name="eq1" value="c"> etcd stores node OS configuration and kubelet settings</label>
+        <label><input type="radio" name="eq1" value="d"> etcd stores application logs and metrics</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="ETCDCTL_API=3 must be set before any etcdctl command. Without it, etcdctl defaults to API v2 which uses different commands and won't work correctly with modern clusters.">
+      <p>2. Before running any etcdctl command, what must you always do first?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="eq2" value="a"> Run kubectl config use-context to switch to the right cluster</label>
+        <label><input type="radio" name="eq2" value="b"> SSH into the worker node where etcd runs</label>
+        <label><input type="radio" name="eq2" value="c"> Export ETCDCTL_API=3</label>
+        <label><input type="radio" name="eq2" value="d"> Stop the kube-apiserver before backing up</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="etcdctl snapshot restore must write to a NEW directory. Never restore to the existing /var/lib/etcd — it would conflict with the running etcd process.">
+      <p>3. When restoring etcd, why do you restore to a new directory like <code>/var/lib/etcd-restore</code>?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="eq3" value="a"> The restore command doesn't support writing to existing directories</label>
+        <label><input type="radio" name="eq3" value="b"> The new directory must be on a different disk partition</label>
+        <label><input type="radio" name="eq3" value="c"> etcd requires the directory name to contain "restore"</label>
+        <label><input type="radio" name="eq3" value="d"> To avoid conflicts with the running etcd data — then point etcd to the new directory</td></tr></label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="a"
+         data-explanation="etcd runs as a static pod managed by kubelet. When you edit /etc/kubernetes/manifests/etcd.yaml, kubelet detects the change and automatically restarts the etcd pod. No kubectl apply needed.">
+      <p>4. After editing <code>/etc/kubernetes/manifests/etcd.yaml</code> to point to the new data directory, what restarts etcd?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="eq4" value="a"> kubelet automatically detects the manifest change and restarts etcd</label>
+        <label><input type="radio" name="eq4" value="b"> You must run kubectl apply -f /etc/kubernetes/manifests/etcd.yaml</label>
+        <label><input type="radio" name="eq4" value="c"> You must run systemctl restart etcd</label>
+        <label><input type="radio" name="eq4" value="d"> You must reboot the control plane node</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="etcd runs on the control plane node — same node as kube-apiserver, kube-scheduler, and kube-controller-manager. Worker nodes only run kubelet, kube-proxy, and your app pods.">
+      <p>5. On which node does etcd run?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="eq5" value="a"> On every worker node for high availability</label>
+        <label><input type="radio" name="eq5" value="b"> On the control plane node</label>
+        <label><input type="radio" name="eq5" value="c"> On a dedicated storage node</label>
+        <label><input type="radio" name="eq5" value="d"> On whichever node the scheduler assigns it to</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="etcdctl snapshot status shows the snapshot hash, revision number, total keys, and total size — confirms the backup file is valid and not corrupted before you rely on it.">
+      <p>6. After taking a backup, how do you verify the snapshot file is valid?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="eq6" value="a"> kubectl get backup --verify</label>
+        <label><input type="radio" name="eq6" value="b"> etcdctl snapshot check /opt/etcd-backup.db</label>
+        <label><input type="radio" name="eq6" value="c"> etcdctl snapshot status /opt/etcd-backup.db --write-out=table</label>
+        <label><input type="radio" name="eq6" value="d"> ls -la /opt/etcd-backup.db</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('etcd-q1')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('etcd-q1')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="etcd-q1-score"></div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <!-- QUIZ 2 — Read the Command -->
+  <h2>🧠 Quiz — Part 2: Read the Command</h2>
+
+  <div class="quiz" data-quiz="etcd-q2">
+    <h3>etcd — Command Reading</h3>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="This command takes a snapshot of etcd and saves it to /opt/etcd-backup.db. The --cacert, --cert, --key flags authenticate to etcd using TLS certificates.">
+      <p>1. What does this command do?</p>
+      <pre class="quiz-code">ETCDCTL_API=3 etcdctl snapshot save /opt/etcd-backup.db \
+  --endpoints=https://127.0.0.1:2379 \
+  --cacert=/etc/kubernetes/pki/etcd/ca.crt \
+  --cert=/etc/kubernetes/pki/etcd/server.crt \
+  --key=/etc/kubernetes/pki/etcd/server.key</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="erq1" value="a"> Restores etcd from /opt/etcd-backup.db</label>
+        <label><input type="radio" name="erq1" value="b"> Takes a snapshot of etcd and saves it to /opt/etcd-backup.db</label>
+        <label><input type="radio" name="erq1" value="c"> Verifies the etcd backup file at /opt/etcd-backup.db</label>
+        <label><input type="radio" name="erq1" value="d"> Copies etcd certificates to /opt/etcd-backup.db</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="snapshot restore writes the restored etcd data to /var/lib/etcd-restore (new directory). After this you must update etcd.yaml --data-dir to point to this new directory.">
+      <p>2. What does the <code>--data-dir</code> flag do in this restore command?</p>
+      <pre class="quiz-code">etcdctl snapshot restore /opt/etcd-backup.db \
+  --data-dir=/var/lib/etcd-restore</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="erq2" value="a"> Specifies where the backup file is located</label>
+        <label><input type="radio" name="erq2" value="b"> Sets the etcd data directory on the running cluster</label>
+        <label><input type="radio" name="erq2" value="c"> Specifies the new directory where restored data will be written</label>
+        <label><input type="radio" name="erq2" value="d"> Deletes the existing etcd data before restoring</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="snapshot status --write-out=table displays backup metadata in a readable table: hash, revision number, total keys count, and snapshot file size. Used to verify backup integrity.">
+      <p>3. What information does this command show?</p>
+      <pre class="quiz-code">etcdctl snapshot status /opt/etcd-backup.db \
+  --write-out=table</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="erq3" value="a"> Shows the etcd cluster health status</label>
+        <label><input type="radio" name="erq3" value="b"> Lists all keys stored in the snapshot</label>
+        <label><input type="radio" name="erq3" value="c"> Shows the etcd pod status in kube-system</label>
+        <label><input type="radio" name="erq3" value="d"> Shows snapshot hash, revision, total keys and size to verify integrity</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('etcd-q2')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('etcd-q2')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="etcd-q2-score"></div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <!-- QUIZ 3 — Write the Command -->
+  <h2>🧠 Quiz — Part 3: Write the Command</h2>
+
+  <div class="quiz" data-quiz="etcd-q3">
+    <h3>etcd — Command Writing</h3>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="kubectl describe pod etcd-controlplane -n kube-system shows all etcd startup flags including --listen-client-urls (endpoint), --cert-file, --key-file, --trusted-ca-file.">
+      <p>1. Before backing up etcd, you need to find the certificate paths. Which command?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="ewq1" value="a"> kubectl get secrets -n kube-system | grep etcd</label>
+        <label><input type="radio" name="ewq1" value="b"> kubectl describe pod etcd-controlplane -n kube-system</label>
+        <label><input type="radio" name="ewq1" value="c"> cat /etc/kubernetes/admin.conf | grep etcd</label>
+        <label><input type="radio" name="ewq1" value="d"> kubectl logs etcd-controlplane -n kube-system | grep cert</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="a"
+         data-explanation="After restore, update /etc/kubernetes/manifests/etcd.yaml -- both --data-dir flag AND the hostPath volume path must point to the new restore directory.">
+      <p>2. After running snapshot restore to <code>/var/lib/etcd-restore</code>, what file must you edit?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="ewq2" value="a"> /etc/kubernetes/manifests/etcd.yaml — update --data-dir and hostPath.path</label>
+        <label><input type="radio" name="ewq2" value="b"> /etc/kubernetes/admin.conf — update etcd endpoint</label>
+        <label><input type="radio" name="ewq2" value="c"> /var/lib/kubelet/config.yaml — update etcd data path</label>
+        <label><input type="radio" name="ewq2" value="d"> /etc/etcd/etcd.conf — update data directory</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="watch kubectl get pods -n kube-system shows live pod status updates. After editing etcd.yaml, the etcd pod will briefly disappear then reappear as Running when restore is complete.">
+      <p>3. After editing etcd.yaml, how do you monitor the etcd pod restarting?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="ewq3" value="a"> kubectl logs etcd-controlplane -n kube-system -f</label>
+        <label><input type="radio" name="ewq3" value="b"> systemctl status etcd --watch</label>
+        <label><input type="radio" name="ewq3" value="c"> watch kubectl get pods -n kube-system</label>
+        <label><input type="radio" name="ewq3" value="d"> kubectl rollout status pod/etcd-controlplane -n kube-system</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="kubectl get pods --all-namespaces (or -A) verifies all workloads are restored and running after etcd restore. This confirms the cluster state is fully recovered.">
+      <p>4. After etcd restore completes, how do you verify the cluster state is fully recovered?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="ewq4" value="a"> etcdctl cluster-health --verify</label>
+        <label><input type="radio" name="ewq4" value="b"> kubectl get etcd --status</label>
+        <label><input type="radio" name="ewq4" value="c"> kubectl describe node controlplane | grep etcd</label>
+        <label><input type="radio" name="ewq4" value="d"> kubectl get pods --all-namespaces && kubectl get nodes</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('etcd-q3')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('etcd-q3')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="etcd-q3-score"></div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>📖 Primary Source</h2>
+  <p>
+    <a href="https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/" target="_blank">
+      kubernetes.io — Operating etcd for Kubernetes
+    </a>
+  </p>
+
+  <div class="callout callout-tip">
+    <strong>💬 Ask your teacher!</strong>
+    Want to go deeper on etcd HA setup, etcd member management,
+    or defragmentation? Ask a follow-up!
+  </div>
+
+  <!-- Nav -->
+  <nav class="lesson-nav">
+    <a href="0006-storage.html">← Lesson 6: Storage</a>
+    <a href="0008-cluster-upgrade.html">Lesson 8: Cluster Upgrade →</a>
+  </nav>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 5 — RBAC | CKA Course</title>
+  <link rel="stylesheet" href="../assets/style.css">
+  <script src="../assets/quiz.js" defer></script>
+</head>
+<body>
+<div class="page">
+
+  <!-- ── Header ── -->
+  <header class="lesson-header">
+    <div class="breadcrumb">
+      <a href="../index.html">⎈ CKA Course</a> › Cluster Architecture
+    </div>
+    <h1>RBAC — Roles, Bindings &amp; Service Accounts</h1>
+    <div class="meta">
+      <span>📘 Lesson 5 of 10</span>
+      <span>⏱ ~40 min</span>
+      <span>🎯 Domain 1: Cluster Architecture <span class="exam-weight">25%</span></span>
+    </div>
+  </header>
+
+  <div class="progress-bar"><div class="progress-bar-fill" style="width:50%"></div></div>
+
+  <div class="callout callout-info">
+    <strong>🎯 Lesson Goal</strong>
+    Understand RBAC — Kubernetes' permission system. You will create Roles,
+    ClusterRoles, RoleBindings and ServiceAccounts, verify permissions, and
+    handle every RBAC scenario tested in the CKA exam.
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>1. What is RBAC?</h2>
+
+  <p>
+    <strong>RBAC (Role-Based Access Control)</strong> controls
+    <em>who can do what on which resources</em> in Kubernetes.
+  </p>
+
+  <pre><code>Without RBAC:
+  Every user/app → full access to everything ❌
+
+With RBAC:
+  Developer → can list/get pods only ✅
+  Admin     → can do everything ✅
+  CI/CD bot → can deploy to staging only ✅</code></pre>
+
+  <h3>Three Questions RBAC Answers</h3>
+  <pre><code>WHO    can do   WHAT       on WHICH resource?
+─────────────────────────────────────────────
+john   get      pods       in namespace dev
+ci-bot create   deployments in namespace staging
+alice  delete   secrets    cluster-wide</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>2. RBAC Building Blocks</h2>
+
+  <table>
+    <thead><tr><th>Object</th><th>Answers</th><th>Scope</th></tr></thead>
+    <tbody>
+      <tr><td><code>Role</code></td><td>WHAT can be done</td><td>Single namespace</td></tr>
+      <tr><td><code>ClusterRole</code></td><td>WHAT can be done</td><td>Cluster-wide</td></tr>
+      <tr><td><code>RoleBinding</code></td><td>WHO gets the Role</td><td>Single namespace</td></tr>
+      <tr><td><code>ClusterRoleBinding</code></td><td>WHO gets the ClusterRole</td><td>Cluster-wide</td></tr>
+      <tr><td><code>ServiceAccount</code></td><td>WHO (for apps/pods)</td><td>Namespace</td></tr>
+    </tbody>
+  </table>
+
+  <pre><code>Role/ClusterRole   = what PERMISSIONS (verbs on resources)
+RoleBinding        = ATTACH a Role to a User/Group/ServiceAccount
+ServiceAccount     = Identity for a Pod (not a human)</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>3. Role — Namespace-Scoped Permissions</h2>
+
+  <pre><code># role.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pod-reader
+  namespace: dev             # only applies in this namespace
+rules:
+- apiGroups: [""]            # "" = core API group (pods, services, etc.)
+  resources: ["pods"]        # which resources
+  verbs: ["get","list","watch"] # what actions allowed</code></pre>
+
+  <h3>Verbs — The Actions</h3>
+  <table>
+    <thead><tr><th>Verb</th><th>Meaning</th><th>kubectl equivalent</th></tr></thead>
+    <tbody>
+      <tr><td><code>get</code></td><td>Read one resource</td><td><code>kubectl get pod nginx</code></td></tr>
+      <tr><td><code>list</code></td><td>Read all resources</td><td><code>kubectl get pods</code></td></tr>
+      <tr><td><code>watch</code></td><td>Stream changes</td><td><code>kubectl get pods -w</code></td></tr>
+      <tr><td><code>create</code></td><td>Create resource</td><td><code>kubectl create/apply</code></td></tr>
+      <tr><td><code>update</code></td><td>Modify existing</td><td><code>kubectl edit/apply</code></td></tr>
+      <tr><td><code>patch</code></td><td>Partial update</td><td><code>kubectl patch</code></td></tr>
+      <tr><td><code>delete</code></td><td>Delete resource</td><td><code>kubectl delete</code></td></tr>
+      <tr><td><code>*</code></td><td>All verbs</td><td>full access</td></tr>
+    </tbody>
+  </table>
+
+  <h3>apiGroups — Which API Group</h3>
+  <pre><code>apiGroups: [""]              # core group → pods, services, secrets, configmaps
+apiGroups: ["apps"]          # apps group → deployments, replicasets, daemonsets
+apiGroups: ["batch"]         # batch group → jobs, cronjobs
+apiGroups: ["networking.k8s.io"] # networking → ingress, networkpolicy
+apiGroups: ["*"]             # ALL groups</code></pre>
+
+  <div class="callout callout-tip">
+    <strong>💡 Memory Trick — apiGroups matches apiVersion</strong>
+    The apiGroup in RBAC matches the group part of apiVersion:
+    <code>apps/v1</code> → apiGroup = <code>"apps"</code>
+    <code>v1</code> → apiGroup = <code>""</code> (empty = core)
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>4. RoleBinding — Attach Role to a User</h2>
+
+  <pre><code># rolebinding.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pod-reader-binding
+  namespace: dev              # same namespace as Role
+subjects:                     # WHO gets the role
+- kind: User                  # User / Group / ServiceAccount
+  name: john                  # username
+  apiGroup: rbac.authorization.k8s.io
+roleRef:                      # WHICH role to attach
+  kind: Role                  # Role or ClusterRole
+  name: pod-reader            # must match Role name
+  apiGroup: rbac.authorization.k8s.io</code></pre>
+
+  <h3>Subjects — Three Types of WHO</h3>
+  <pre><code># User — human user
+subjects:
+- kind: User
+  name: john
+  apiGroup: rbac.authorization.k8s.io
+
+# Group — group of users
+subjects:
+- kind: Group
+  name: developers
+  apiGroup: rbac.authorization.k8s.io
+
+# ServiceAccount — app/pod identity
+subjects:
+- kind: ServiceAccount
+  name: my-sa
+  namespace: dev              # required for ServiceAccount!</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>5. ClusterRole — Cluster-Wide Permissions</h2>
+
+  <p>Use ClusterRole when you need permissions:</p>
+  <ul>
+    <li>Across <strong>all namespaces</strong></li>
+    <li>On <strong>cluster-scoped resources</strong> (nodes, PVs, namespaces)</li>
+  </ul>
+
+  <pre><code># clusterrole.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: node-reader            # no namespace — cluster-wide
+rules:
+- apiGroups: [""]
+  resources: ["nodes"]         # nodes are cluster-scoped
+  verbs: ["get","list","watch"]
+- apiGroups: [""]
+  resources: ["pods"]          # pods across ALL namespaces
+  verbs: ["get","list"]</code></pre>
+
+  <pre><code># clusterrolebinding.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: node-reader-binding    # no namespace
+subjects:
+- kind: User
+  name: alice
+  apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: ClusterRole
+  name: node-reader
+  apiGroup: rbac.authorization.k8s.io</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>6. Role vs ClusterRole — Scope Matrix</h2>
+
+  <table>
+    <thead><tr><th>Binding Type</th><th>Role Type</th><th>Access Scope</th></tr></thead>
+    <tbody>
+      <tr><td><code>RoleBinding</code></td><td><code>Role</code></td><td>One namespace only</td></tr>
+      <tr><td><code>RoleBinding</code></td><td><code>ClusterRole</code></td><td>One namespace only ⚠️</td></tr>
+      <tr><td><code>ClusterRoleBinding</code></td><td><code>ClusterRole</code></td><td>All namespaces ✅</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout callout-warn">
+    <strong>⚠️ Tricky Combo — RoleBinding + ClusterRole</strong>
+    You CAN bind a ClusterRole using a RoleBinding — but it restricts
+    the ClusterRole to that one namespace only!
+    Useful for reusing a ClusterRole definition without granting cluster-wide access.
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>7. ServiceAccount — Identity for Pods</h2>
+
+  <p>
+    When a Pod needs to call the Kubernetes API (e.g. a CI/CD tool, monitoring agent),
+    it uses a <strong>ServiceAccount</strong> as its identity.
+  </p>
+
+  <pre><code># Every namespace has a 'default' ServiceAccount automatically
+kubectl get serviceaccount -n default
+# NAME      SECRETS   AGE
+# default   0         10d  ← auto-created, minimal permissions</code></pre>
+
+  <pre><code># Create a custom ServiceAccount
+kubectl create serviceaccount ci-bot -n staging
+
+# Or YAML
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ci-bot
+  namespace: staging</code></pre>
+
+  <h3>Assign ServiceAccount to a Pod</h3>
+  <pre><code>apiVersion: v1
+kind: Pod
+metadata:
+  name: ci-runner
+spec:
+  serviceAccountName: ci-bot    # ← use this SA's identity
+  containers:
+  - name: runner
+    image: myci:latest</code></pre>
+
+  <h3>Full RBAC for a ServiceAccount</h3>
+  <pre><code># Step 1 — Create ServiceAccount
+kubectl create serviceaccount ci-bot -n staging
+
+# Step 2 — Create Role
+kubectl create role deployer \
+  --verb=get,list,create,update \
+  --resource=deployments \
+  -n staging \
+  --dry-run=client -o yaml | kubectl apply -f -
+
+# Step 3 — Bind SA to Role
+kubectl create rolebinding ci-bot-binding \
+  --role=deployer \
+  --serviceaccount=staging:ci-bot \
+  -n staging \
+  --dry-run=client -o yaml | kubectl apply -f -</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>8. Imperative Commands — Exam Speed</h2>
+
+  <pre><code># Create Role imperatively
+kubectl create role pod-reader \
+  --verb=get,list,watch \
+  --resource=pods \
+  -n dev
+
+# Create ClusterRole
+kubectl create clusterrole node-reader \
+  --verb=get,list,watch \
+  --resource=nodes
+
+# Create RoleBinding (user)
+kubectl create rolebinding pod-reader-binding \
+  --role=pod-reader \
+  --user=john \
+  -n dev
+
+# Create RoleBinding (ServiceAccount)
+kubectl create rolebinding ci-binding \
+  --role=deployer \
+  --serviceaccount=staging:ci-bot \
+  -n staging
+
+# Create ClusterRoleBinding
+kubectl create clusterrolebinding node-reader-binding \
+  --clusterrole=node-reader \
+  --user=alice</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>9. Verify Permissions — auth can-i</h2>
+
+  <p>
+    <code>kubectl auth can-i</code> is the most important RBAC
+    debugging tool — answers "can X do Y on Z?"
+  </p>
+
+  <pre><code># Can I do this?
+kubectl auth can-i list pods
+# yes ✅
+
+kubectl auth can-i delete nodes
+# no ❌
+
+# Can a specific user do this? (impersonate)
+kubectl auth can-i list pods --as=john
+kubectl auth can-i list pods --as=john -n dev
+
+# Can a ServiceAccount do this?
+kubectl auth can-i list deployments \
+  --as=system:serviceaccount:staging:ci-bot \
+  -n staging
+
+# List ALL permissions for current user
+kubectl auth can-i --list
+
+# List ALL permissions for a user in a namespace
+kubectl auth can-i --list --as=john -n dev</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>10. Built-in ClusterRoles</h2>
+
+  <p>Kubernetes ships with useful pre-built ClusterRoles:</p>
+
+  <table>
+    <thead><tr><th>ClusterRole</th><th>Permissions</th><th>Use For</th></tr></thead>
+    <tbody>
+      <tr><td><code>cluster-admin</code></td><td>Everything on everything</td><td>Superadmin ⚠️</td></tr>
+      <tr><td><code>admin</code></td><td>Most things in a namespace</td><td>Namespace admin</td></tr>
+      <tr><td><code>edit</code></td><td>Read + write most resources</td><td>Developer</td></tr>
+      <tr><td><code>view</code></td><td>Read-only on most resources</td><td>Read-only user</td></tr>
+    </tbody>
+  </table>
+
+  <pre><code># Give a user read-only access to a namespace
+kubectl create rolebinding john-view \
+  --clusterrole=view \
+  --user=john \
+  -n dev
+
+# Give a user full admin on a namespace
+kubectl create rolebinding alice-admin \
+  --clusterrole=admin \
+  --user=alice \
+  -n production</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>11. Exam-Style Full Workflow</h2>
+
+  <p>
+    <strong>Task:</strong> Create a ServiceAccount <code>app-sa</code> in namespace
+    <code>apps</code>. Grant it permission to get, list, watch pods and create
+    deployments in that namespace only. Verify permissions.
+  </p>
+
+  <pre><code># Step 1 — context
+kubectl config use-context exam-cluster
+
+# Step 2 — namespace + ServiceAccount
+kubectl create namespace apps
+kubectl create serviceaccount app-sa -n apps
+
+# Step 3 — Role with multiple resources
+kubectl create role app-role \
+  --verb=get,list,watch \
+  --resource=pods \
+  -n apps \
+  --dry-run=client -o yaml > app-role.yaml
+
+# Edit app-role.yaml to add deployments rule:
+# rules:
+# - apiGroups: [""]
+#   resources: ["pods"]
+#   verbs: ["get","list","watch"]
+# - apiGroups: ["apps"]           ← add this block
+#   resources: ["deployments"]
+#   verbs: ["create"]
+
+kubectl apply -f app-role.yaml
+
+# Step 4 — RoleBinding
+kubectl create rolebinding app-binding \
+  --role=app-role \
+  --serviceaccount=apps:app-sa \
+  -n apps
+
+# Step 5 — Verify
+kubectl auth can-i list pods \
+  --as=system:serviceaccount:apps:app-sa -n apps
+# yes ✅
+
+kubectl auth can-i create deployments \
+  --as=system:serviceaccount:apps:app-sa -n apps
+# yes ✅
+
+kubectl auth can-i delete pods \
+  --as=system:serviceaccount:apps:app-sa -n apps
+# no ✅ (not granted)</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <!-- QUIZ 1 — Concepts -->
+  <h2>🧠 Quiz — Part 1: Concepts</h2>
+
+  <div class="quiz" data-quiz="rbac-q1">
+    <h3>RBAC — Concepts</h3>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="Role is namespace-scoped. ClusterRole is cluster-wide. Use ClusterRole for cross-namespace or cluster-scoped resources like nodes and PVs.">
+      <p>1. You need to grant a user read access to pods across ALL namespaces. Which resource do you use?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="rbq1" value="a"> Role + RoleBinding in each namespace</label>
+        <label><input type="radio" name="rbq1" value="b"> ClusterRole + ClusterRoleBinding</label>
+        <label><input type="radio" name="rbq1" value="c"> ClusterRole + RoleBinding</label>
+        <label><input type="radio" name="rbq1" value="d"> Role + ClusterRoleBinding</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="ServiceAccount is the identity for Pods/apps. Users are for humans. Groups are for sets of users. Pods always use ServiceAccounts to authenticate to the API.">
+      <p>2. A monitoring Pod needs to list all pods in the cluster. What identity should it use?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="rbq2" value="a"> User account</label>
+        <label><input type="radio" name="rbq2" value="b"> Group account</label>
+        <label><input type="radio" name="rbq2" value="c"> ServiceAccount</label>
+        <label><input type="radio" name="rbq2" value="d"> ClusterRole directly</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="apiGroups must match the resource's API group. Deployments are in 'apps' group (apps/v1). Using empty string '' would fail because '' is for core resources like pods.">
+      <p>3. You write a Role to allow creating Deployments but it doesn't work. What is wrong?</p>
+      <pre class="quiz-code">rules:
+- apiGroups: [""]         # ← is this correct for Deployments?
+  resources: ["deployments"]
+  verbs: ["create"]</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="rbq3" value="a"> verbs should be ["apply"] not ["create"]</label>
+        <label><input type="radio" name="rbq3" value="b"> resources should be ["deployment"] not ["deployments"]</label>
+        <label><input type="radio" name="rbq3" value="c"> You need ClusterRole not Role for deployments</label>
+        <label><input type="radio" name="rbq3" value="d"> apiGroups should be ["apps"] not [""] for deployments</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="a"
+         data-explanation="RoleBinding + ClusterRole restricts the ClusterRole permissions to that one namespace only. Useful for reusing a ClusterRole definition without granting cluster-wide access.">
+      <p>4. You bind a ClusterRole to a user using a RoleBinding (not ClusterRoleBinding). What is the access scope?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="rbq4" value="a"> Only the namespace where the RoleBinding exists</label>
+        <label><input type="radio" name="rbq4" value="b"> All namespaces cluster-wide</label>
+        <label><input type="radio" name="rbq4" value="c"> The binding is invalid — ClusterRole needs ClusterRoleBinding</label>
+        <label><input type="radio" name="rbq4" value="d"> Only cluster-scoped resources</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="Every namespace gets a 'default' ServiceAccount automatically. Pods use this if no serviceAccountName is specified. It has minimal permissions by default.">
+      <p>5. You create a Pod without specifying a ServiceAccount. What identity does it get?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="rbq5" value="a"> No identity — it cannot authenticate to the API</label>
+        <label><input type="radio" name="rbq5" value="b"> The 'default' ServiceAccount of its namespace</label>
+        <label><input type="radio" name="rbq5" value="c"> The cluster-admin ClusterRole automatically</label>
+        <label><input type="radio" name="rbq5" value="d"> The same identity as the user who created it</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="kubectl auth can-i checks permissions. --as= impersonates a user or service account. format for SA: system:serviceaccount:NAMESPACE:NAME">
+      <p>6. How do you verify if ServiceAccount <code>ci-bot</code> in namespace <code>staging</code> can delete pods?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="rbq6" value="a"> kubectl get rolebinding -n staging | grep ci-bot</label>
+        <label><input type="radio" name="rbq6" value="b"> kubectl describe serviceaccount ci-bot -n staging</label>
+        <label><input type="radio" name="rbq6" value="c"> kubectl auth can-i delete pods --as=system:serviceaccount:staging:ci-bot -n staging</label>
+        <label><input type="radio" name="rbq6" value="d"> kubectl auth check ci-bot --verb=delete --resource=pods -n staging</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('rbac-q1')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('rbac-q1')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="rbac-q1-score"></div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <!-- QUIZ 2 — Read the YAML -->
+  <h2>🧠 Quiz — Part 2: Read the YAML</h2>
+
+  <div class="quiz" data-quiz="rbac-q2">
+    <h3>RBAC — YAML Reading</h3>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="This Role allows get, list, watch on pods AND get, list on services — both in the dev namespace only since it's a Role not ClusterRole.">
+      <p>1. What does this Role allow?</p>
+      <pre class="quiz-code">kind: Role
+metadata:
+  name: reader
+  namespace: dev
+rules:
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["get","list","watch"]
+- apiGroups: [""]
+  resources: ["services"]
+  verbs: ["get","list"]</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="rrq1" value="a"> Read pods and services across all namespaces</label>
+        <label><input type="radio" name="rrq1" value="b"> Full access to pods and services in dev namespace</label>
+        <label><input type="radio" name="rrq1" value="c"> Read-only access to pods and services in dev namespace only</label>
+        <label><input type="radio" name="rrq1" value="d"> Read pods in dev and services cluster-wide</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="subjects has kind: ServiceAccount with namespace: staging — so the SA 'ci-bot' in namespace 'staging' gets the 'deployer' Role in the 'staging' namespace.">
+      <p>2. Who gets what permissions from this RoleBinding?</p>
+      <pre class="quiz-code">kind: RoleBinding
+metadata:
+  name: ci-binding
+  namespace: staging
+subjects:
+- kind: ServiceAccount
+  name: ci-bot
+  namespace: staging
+roleRef:
+  kind: Role
+  name: deployer
+  apiGroup: rbac.authorization.k8s.io</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="rrq2" value="a"> User ci-bot gets deployer permissions cluster-wide</label>
+        <label><input type="radio" name="rrq2" value="b"> ServiceAccount ci-bot in staging gets deployer permissions in staging</label>
+        <label><input type="radio" name="rrq2" value="c"> ServiceAccount ci-bot gets deployer permissions in all namespaces</label>
+        <label><input type="radio" name="rrq2" value="d"> Group ci-bot gets deployer permissions in staging</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="resources: ['*'] and verbs: ['*'] means all resources and all actions. apiGroups: ['*'] means all API groups. This is essentially cluster-admin level access.">
+      <p>3. What level of access does this ClusterRole grant?</p>
+      <pre class="quiz-code">kind: ClusterRole
+metadata:
+  name: super-access
+rules:
+- apiGroups: ["*"]
+  resources: ["*"]
+  verbs: ["*"]</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="rrq3" value="a"> Read-only access to all resources</label>
+        <label><input type="radio" name="rrq3" value="b"> Full access to core resources only</label>
+        <label><input type="radio" name="rrq3" value="c"> Full access to pods and services only</label>
+        <label><input type="radio" name="rrq3" value="d"> Full access to ALL resources across ALL API groups — cluster-admin equivalent</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('rbac-q2')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('rbac-q2')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="rbac-q2-score"></div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <!-- QUIZ 3 — Write the Command -->
+  <h2>🧠 Quiz — Part 3: Write the Command</h2>
+
+  <div class="quiz" data-quiz="rbac-q3">
+    <h3>RBAC — Command Writing</h3>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="kubectl create role with --verb and --resource flags. Multiple verbs are comma-separated. -n specifies the namespace.">
+      <p>1. Create a Role named <code>log-reader</code> in namespace <code>dev</code> that allows get and list on pods and pod logs. Which command?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="rwq1" value="a"> kubectl create clusterrole log-reader --verb=get,list --resource=pods,pods/log -n dev</label>
+        <label><input type="radio" name="rwq1" value="b"> kubectl create role log-reader --verb=get,list --resource=pods,pods/log -n dev</label>
+        <label><input type="radio" name="rwq1" value="c"> kubectl create role log-reader --verb=get --verb=list --resource=pods -n dev</label>
+        <label><input type="radio" name="rwq1" value="d"> kubectl apply role log-reader --permissions=get,list --resource=pods -n dev</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="kubectl create rolebinding with --clusterrole flag (not --role) binds a ClusterRole. --user specifies the human user. -n scopes it to one namespace.">
+      <p>2. Bind ClusterRole <code>view</code> to user <code>bob</code> in namespace <code>test</code>. Which command?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="rwq2" value="a"> kubectl create clusterrolebinding bob-view --clusterrole=view --user=bob -n test</label>
+        <label><input type="radio" name="rwq2" value="b"> kubectl create rolebinding bob-view --role=view --user=bob -n test</label>
+        <label><input type="radio" name="rwq2" value="c"> kubectl create rolebinding bob-view --clusterrole=view --user=bob -n test</label>
+        <label><input type="radio" name="rwq2" value="d"> kubectl bind clusterrole view --to=user:bob -n test</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="a"
+         data-explanation="For ServiceAccounts the --as format is system:serviceaccount:NAMESPACE:NAME. This is the exact format kubectl auth can-i requires for SA impersonation.">
+      <p>3. Check if ServiceAccount <code>app-sa</code> in namespace <code>apps</code> can create deployments. Which command?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="rwq3" value="a"> kubectl auth can-i create deployments --as=system:serviceaccount:apps:app-sa -n apps</label>
+        <label><input type="radio" name="rwq3" value="b"> kubectl auth can-i create deployments --as=app-sa -n apps</label>
+        <label><input type="radio" name="rwq3" value="c"> kubectl check permissions --sa=app-sa --verb=create --resource=deployments -n apps</label>
+        <label><input type="radio" name="rwq3" value="d"> kubectl auth can-i create deployments --serviceaccount=apps:app-sa</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="kubectl auth can-i --list shows all permissions for the current user or impersonated user. Add --as= to check another user's full permission list.">
+      <p>4. List ALL permissions that user <code>alice</code> has in namespace <code>prod</code>. Which command?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="rwq4" value="a"> kubectl get rolebinding -n prod | grep alice</label>
+        <label><input type="radio" name="rwq4" value="b"> kubectl describe user alice -n prod</label>
+        <label><input type="radio" name="rwq4" value="c"> kubectl auth can-i --all --as=alice -n prod</label>
+        <label><input type="radio" name="rwq4" value="d"> kubectl auth can-i --list --as=alice -n prod</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="kubectl create serviceaccount is the imperative command. Short form: kubectl create sa. Then use kubectl create rolebinding --serviceaccount=NS:NAME to bind it.">
+      <p>5. Create a ServiceAccount named <code>monitor-sa</code> in namespace <code>monitoring</code>. Which command?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="rwq5" value="a"> kubectl run serviceaccount monitor-sa -n monitoring</label>
+        <label><input type="radio" name="rwq5" value="b"> kubectl create serviceaccount monitor-sa -n monitoring</label>
+        <label><input type="radio" name="rwq5" value="c"> kubectl create sa monitor-sa --namespace monitoring --type=pod</label>
+        <label><input type="radio" name="rwq5" value="d"> kubectl apply serviceaccount monitor-sa -n monitoring</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('rbac-q3')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('rbac-q3')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="rbac-q3-score"></div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>📖 Primary Source</h2>
+  <p>
+    <a href="https://kubernetes.io/docs/reference/access-authn-authz/rbac/" target="_blank">
+      kubernetes.io — RBAC Authorization
+    </a>
+  </p>
+
+  <div class="callout callout-tip">
+    <strong>💬 Ask your teacher!</strong>
+    Want examples on aggregated ClusterRoles, impersonation,
+    or RBAC troubleshooting scenarios? Ask a follow-up!
+  </div>
+
+  <!-- Nav -->
+  <nav class="lesson-nav">
+    <a href="0004-services-networking.html">← Lesson 4: Services &amp; Networking</a>
+    <a href="0006-storage.html">Lesson 6: Storage →</a>
+  </nav>
+
+</div>
+</body>
+</html>

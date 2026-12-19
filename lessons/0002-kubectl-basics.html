@@ -1,0 +1,776 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 2 — kubectl Basics | CKA Course</title>
+  <link rel="stylesheet" href="../assets/style.css">
+  <script src="../assets/quiz.js" defer></script>
+</head>
+<body>
+<div class="page">
+
+  <!-- ── Header ── -->
+  <header class="lesson-header">
+    <div class="breadcrumb">
+      <a href="../index.html">⎈ CKA Course</a> › All Domains
+    </div>
+    <h1>kubectl Basics — Your Exam Command Center</h1>
+    <div class="meta">
+      <span>📘 Lesson 2 of 10</span>
+      <span>⏱ ~35 min</span>
+      <span>🎯 All Domains <span class="exam-weight">Foundation</span></span>
+    </div>
+  </header>
+
+  <div class="progress-bar"><div class="progress-bar-fill" style="width:20%"></div></div>
+
+  <div class="callout callout-info">
+    <strong>🎯 Lesson Goal</strong>
+    Master <code>kubectl</code> — the single CLI tool you use for <em>every</em> CKA exam task.
+    You'll learn imperative commands, output formats, context switching, and exam-speed shortcuts.
+    Every command here has real output examples so you know exactly what to expect.
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>1. What is kubectl?</h2>
+
+  <p>
+    <code>kubectl</code> (pronounced "kube-control" or "kube-cuttle") is the
+    <strong>command-line client for the Kubernetes API</strong>. Every command you
+    type is translated into an HTTP request to <code>kube-apiserver</code>.
+  </p>
+
+  <pre><code># How kubectl works under the hood
+You → kubectl get pods
+         ↓
+      HTTP GET /api/v1/namespaces/default/pods
+         ↓
+      kube-apiserver → etcd
+         ↓
+      JSON response → kubectl formats and prints it</code></pre>
+
+  <div class="callout callout-tip">
+    <strong>💡 Exam Tip</strong>
+    You don't need to memorise YAML manifests by heart.
+    <code>kubectl</code> can <strong>generate them for you</strong> with
+    <code>--dry-run=client -o yaml</code>. This is the single most important
+    exam technique — we cover it in Section 5.
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>2. kubectl Syntax — The Pattern</h2>
+
+  <p>Every kubectl command follows the same structure:</p>
+
+  <pre><code>kubectl  [command]  [TYPE]  [NAME]  [flags]
+   │         │        │       │        │
+   │         │        │       │        └─ --namespace, -o, --dry-run, ...
+   │         │        │       └────────── resource name (optional)
+   │         │        └────────────────── resource type (pod, deploy, svc, ...)
+   │         └─────────────────────────── verb (get, describe, create, delete, ...)
+   └───────────────────────────────────── the binary</code></pre>
+
+  <h3>Examples of the pattern</h3>
+  <pre><code>kubectl get       pods                        # list all pods in default namespace
+kubectl get       pod      nginx              # get one pod named "nginx"
+kubectl describe  pod      nginx              # detailed info about that pod
+kubectl delete    pod      nginx              # delete it
+kubectl get       pods     -n kube-system     # pods in a different namespace
+kubectl get       pods     --all-namespaces   # pods across ALL namespaces
+kubectl get       pods     -A                 # same, short flag</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>3. The Core Verbs</h2>
+
+  <table>
+    <thead><tr><th>Verb</th><th>What it does</th><th>Example</th></tr></thead>
+    <tbody>
+      <tr><td><code>get</code></td><td>List/show resources</td><td><code>kubectl get pods</code></td></tr>
+      <tr><td><code>describe</code></td><td>Detailed info + events</td><td><code>kubectl describe pod nginx</code></td></tr>
+      <tr><td><code>create</code></td><td>Create from file or imperative</td><td><code>kubectl create deployment web --image=nginx</code></td></tr>
+      <tr><td><code>apply</code></td><td>Create or update from YAML</td><td><code>kubectl apply -f pod.yaml</code></td></tr>
+      <tr><td><code>delete</code></td><td>Delete a resource</td><td><code>kubectl delete pod nginx</code></td></tr>
+      <tr><td><code>edit</code></td><td>Open resource YAML in editor</td><td><code>kubectl edit deployment web</code></td></tr>
+      <tr><td><code>exec</code></td><td>Run command inside a container</td><td><code>kubectl exec -it nginx -- bash</code></td></tr>
+      <tr><td><code>logs</code></td><td>View container logs</td><td><code>kubectl logs nginx</code></td></tr>
+      <tr><td><code>run</code></td><td>Create a Pod imperatively</td><td><code>kubectl run nginx --image=nginx</code></td></tr>
+      <tr><td><code>expose</code></td><td>Create a Service for a resource</td><td><code>kubectl expose pod nginx --port=80</code></td></tr>
+      <tr><td><code>scale</code></td><td>Scale a deployment</td><td><code>kubectl scale deploy web --replicas=3</code></td></tr>
+      <tr><td><code>rollout</code></td><td>Manage rollouts</td><td><code>kubectl rollout status deploy/web</code></td></tr>
+      <tr><td><code>cp</code></td><td>Copy files to/from a Pod</td><td><code>kubectl cp nginx:/etc/hosts ./hosts</code></td></tr>
+      <tr><td><code>top</code></td><td>Resource usage (CPU/mem)</td><td><code>kubectl top pods</code></td></tr>
+    </tbody>
+  </table>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>4. Output Formats — Reading and Generating</h2>
+
+  <p>
+    The <code>-o</code> flag controls what kubectl prints. This is critical for
+    the exam — especially <code>-o yaml</code> for generating manifests.
+  </p>
+
+  <table>
+    <thead><tr><th>Flag</th><th>Output</th><th>When to use</th></tr></thead>
+    <tbody>
+      <tr><td><code>-o wide</code></td><td>Extra columns (Node IP, etc.)</td><td>Quickly see which node a Pod runs on</td></tr>
+      <tr><td><code>-o yaml</code></td><td>Full YAML manifest</td><td>Inspect or save a live resource as YAML</td></tr>
+      <tr><td><code>-o json</code></td><td>Full JSON</td><td>Scripting / jsonpath</td></tr>
+      <tr><td><code>-o jsonpath=...</code></td><td>Extracted field</td><td>Get one specific value (e.g. Pod IP)</td></tr>
+      <tr><td><code>-o name</code></td><td>Just resource names</td><td>Pipe into xargs / loops</td></tr>
+      <tr><td><code>--no-headers</code></td><td>Table without header row</td><td>Counting, grep, scripts</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Real examples</h3>
+  <pre><code># See which node each pod runs on
+kubectl get pods -o wide
+
+# Output:
+# NAME    READY   STATUS    RESTARTS   AGE   IP           NODE
+# nginx   1/1     Running   0          5m    10.244.1.4   worker-1
+
+# Get just the Pod's IP
+kubectl get pod nginx -o jsonpath='{.status.podIP}'
+# 10.244.1.4
+
+# Get all Pod names across all namespaces
+kubectl get pods -A -o name
+# pod/coredns-xxx
+# pod/kube-proxy-xxx
+# pod/nginx
+
+# Count running pods in a namespace
+kubectl get pods -n kube-system --no-headers | wc -l</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>5. ⚡ The Golden Exam Technique — Imperative + dry-run</h2>
+
+  <p>
+    The CKA exam is <strong>time-limited (2 hours)</strong>. Writing YAML from scratch
+    is too slow. The winning strategy:
+  </p>
+
+  <ol>
+    <li>Use an <strong>imperative command</strong> to generate the YAML skeleton</li>
+    <li>Redirect it to a file with <code>--dry-run=client -o yaml &gt; file.yaml</code></li>
+    <li>Edit only the parts that need changing</li>
+    <li>Apply with <code>kubectl apply -f file.yaml</code></li>
+  </ol>
+
+  <h3>Pod</h3>
+  <pre><code># Generate Pod YAML — do NOT create it yet
+kubectl run nginx --image=nginx --dry-run=client -o yaml > pod.yaml
+
+# Output saved to pod.yaml:
+# apiVersion: v1
+# kind: Pod
+# metadata:
+#   name: nginx
+# spec:
+#   containers:
+#   - image: nginx
+#     name: nginx
+
+# Now edit pod.yaml if needed, then apply
+kubectl apply -f pod.yaml</code></pre>
+
+  <h3>Deployment</h3>
+  <pre><code># Generate Deployment YAML
+kubectl create deployment web --image=nginx --replicas=3 \
+  --dry-run=client -o yaml > deploy.yaml
+
+kubectl apply -f deploy.yaml</code></pre>
+
+  <h3>Service</h3>
+  <pre><code># Generate ClusterIP Service for existing deployment
+kubectl expose deployment web --port=80 --target-port=80 \
+  --dry-run=client -o yaml > svc.yaml
+
+kubectl apply -f svc.yaml</code></pre>
+
+  <h3>ConfigMap</h3>
+  <pre><code># From literal values
+kubectl create configmap app-config \
+  --from-literal=ENV=production \
+  --from-literal=LOG_LEVEL=info \
+  --dry-run=client -o yaml > cm.yaml</code></pre>
+
+  <h3>Secret</h3>
+  <pre><code># Generic secret from literals
+kubectl create secret generic db-secret \
+  --from-literal=password=supersecret \
+  --dry-run=client -o yaml > secret.yaml</code></pre>
+
+  <div class="callout callout-danger">
+    <strong>⚠️ Common Exam Mistake</strong>
+    Forgetting <code>--dry-run=client</code> will <em>actually create</em> the resource
+    instead of just printing YAML. Always double-check you have <code>--dry-run=client -o yaml</code>
+    before redirecting to a file.
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>6. Namespaces — Working Across the Cluster</h2>
+
+  <p>
+    Kubernetes namespaces are <strong>virtual clusters within a cluster</strong>.
+    By default, <code>kubectl</code> uses the <code>default</code> namespace.
+    Many exam tasks specify a different namespace — always read the question!
+  </p>
+
+  <pre><code># List all namespaces
+kubectl get namespaces
+# NAME              STATUS   AGE
+# default           Active   10d
+# kube-system       Active   10d
+# kube-public       Active   10d
+# kube-node-lease   Active   10d
+
+# Work in a specific namespace with -n
+kubectl get pods -n kube-system
+kubectl get svc  -n production
+
+# Create a namespace
+kubectl create namespace staging
+
+# Set a default namespace for your current session
+kubectl config set-context --current --namespace=staging
+# Now ALL commands use staging without -n
+
+# Check current context namespace
+kubectl config view --minify | grep namespace</code></pre>
+
+  <div class="callout callout-warn">
+    <strong>⚠️ Exam Watch-out</strong>
+    CKA questions often say "work in namespace <code>alpha</code>". If you forget
+    <code>-n alpha</code> and create resources in <code>default</code>, you get zero marks
+    for that task. Always confirm the namespace first!
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>7. Contexts — Switching Between Clusters</h2>
+
+  <p>
+    The CKA exam gives you <strong>multiple clusters</strong>. You switch between them
+    using <strong>contexts</strong>. Getting this wrong means you work on the wrong cluster!
+  </p>
+
+  <pre><code># List all available contexts
+kubectl config get-contexts
+# CURRENT   NAME        CLUSTER      AUTHINFO   NAMESPACE
+# *         cluster1    cluster1     admin
+#           cluster2    cluster2     admin
+#           cluster3    cluster3     admin
+
+# Switch to a different cluster
+kubectl config use-context cluster2
+
+# Verify which cluster you're on
+kubectl config current-context
+# cluster2
+
+# View full kubeconfig
+kubectl config view</code></pre>
+
+  <div class="callout callout-danger">
+    <strong>🚨 Before Every Exam Task</strong>
+    The exam question will tell you which context to use — e.g.
+    <em>"Set context to <code>k8s-cluster3</code> before starting"</em>.
+    <strong>Always run <code>kubectl config use-context &lt;name&gt;</code> first.</strong>
+    Working on the wrong cluster is a common failure mode.
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>8. Logs, Exec & Debugging</h2>
+
+  <p>These commands are essential for the Troubleshooting domain (30% of exam):</p>
+
+  <h3>Logs</h3>
+  <pre><code># Basic logs
+kubectl logs nginx
+
+# Follow live logs (like tail -f)
+kubectl logs -f nginx
+
+# Last 50 lines only
+kubectl logs --tail=50 nginx
+
+# Logs from a specific container in a multi-container Pod
+kubectl logs nginx -c sidecar
+
+# Logs from a crashed/restarted container (previous run)
+kubectl logs nginx --previous
+
+# Logs from all pods with a label
+kubectl logs -l app=web --all-containers</code></pre>
+
+  <h3>Exec — Get Inside a Pod</h3>
+  <pre><code># Interactive shell
+kubectl exec -it nginx -- bash
+
+# Or sh if bash not available
+kubectl exec -it nginx -- sh
+
+# Run a one-off command without interactive shell
+kubectl exec nginx -- cat /etc/resolv.conf
+
+# In a specific container of a multi-container Pod
+kubectl exec -it nginx -c sidecar -- sh</code></pre>
+
+  <h3>Describe — The Troubleshooting Workhorse</h3>
+  <pre><code># Most useful for debugging — shows Events at the bottom!
+kubectl describe pod nginx
+
+# Key sections to look at:
+# State:           Running / Waiting / CrashLoopBackOff
+# Reason:          OOMKilled / Error / ImagePullBackOff
+# Events:          "Failed to pull image", "Back-off restarting failed container"
+
+# Describe a node (check for pressure/taints)
+kubectl describe node worker-1</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>9. Shortcuts That Save Exam Time</h2>
+
+  <table>
+    <thead><tr><th>Full Resource Name</th><th>Short Form</th><th>Example</th></tr></thead>
+    <tbody>
+      <tr><td><code>pods</code></td><td><code>po</code></td><td><code>kubectl get po</code></td></tr>
+      <tr><td><code>services</code></td><td><code>svc</code></td><td><code>kubectl get svc</code></td></tr>
+      <tr><td><code>deployments</code></td><td><code>deploy</code></td><td><code>kubectl get deploy</code></td></tr>
+      <tr><td><code>replicasets</code></td><td><code>rs</code></td><td><code>kubectl get rs</code></td></tr>
+      <tr><td><code>namespaces</code></td><td><code>ns</code></td><td><code>kubectl get ns</code></td></tr>
+      <tr><td><code>nodes</code></td><td><code>no</code></td><td><code>kubectl get no</code></td></tr>
+      <tr><td><code>configmaps</code></td><td><code>cm</code></td><td><code>kubectl get cm</code></td></tr>
+      <tr><td><code>persistentvolumes</code></td><td><code>pv</code></td><td><code>kubectl get pv</code></td></tr>
+      <tr><td><code>persistentvolumeclaims</code></td><td><code>pvc</code></td><td><code>kubectl get pvc</code></td></tr>
+      <tr><td><code>serviceaccounts</code></td><td><code>sa</code></td><td><code>kubectl get sa</code></td></tr>
+      <tr><td><code>--all-namespaces</code></td><td><code>-A</code></td><td><code>kubectl get po -A</code></td></tr>
+      <tr><td><code>--namespace</code></td><td><code>-n</code></td><td><code>kubectl get po -n prod</code></td></tr>
+      <tr><td><code>--output</code></td><td><code>-o</code></td><td><code>kubectl get po -o wide</code></td></tr>
+    </tbody>
+  </table>
+
+  <h3>Shell alias — set this up in the exam terminal!</h3>
+  <pre><code># The exam allows you to set aliases. Add this at the start:
+alias k=kubectl
+
+# Now everything is shorter:
+k get po
+k describe svc nginx
+k apply -f deploy.yaml
+
+# Also set this for autocomplete with the alias:
+complete -F __start_kubectl k</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>10. Getting Help — Without Leaving the Terminal</h2>
+
+  <p>
+    The exam allows access to <a href="https://kubernetes.io/docs" target="_blank">kubernetes.io/docs</a>
+    but also — helpfully — kubectl has built-in help you can use offline:
+  </p>
+
+  <pre><code># Explain any resource or field — invaluable in the exam!
+kubectl explain pod
+kubectl explain pod.spec
+kubectl explain pod.spec.containers
+kubectl explain pod.spec.containers.resources.limits
+
+# Help for a command
+kubectl run --help
+kubectl create --help
+kubectl create deployment --help
+
+# List ALL resource types supported by the cluster
+kubectl api-resources
+
+# List API versions
+kubectl api-versions</code></pre>
+
+  <div class="callout callout-tip">
+    <strong>💡 Exam Tip</strong>
+    <code>kubectl explain</code> shows the exact field names and types from the
+    Kubernetes API spec — faster than opening a browser tab during the exam.
+    Use it to look up YAML structure on the fly.
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>11. Labels & Selectors — Filtering Resources</h2>
+
+  <pre><code># Add a label to a running pod
+kubectl label pod nginx env=production
+
+# Show labels in output
+kubectl get pods --show-labels
+
+# Filter by label (selector)
+kubectl get pods -l env=production
+kubectl get pods -l app=web,tier=frontend   # multiple labels (AND)
+
+# Remove a label
+kubectl label pod nginx env-
+
+# Add annotation
+kubectl annotate pod nginx description="main web server"</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>12. Useful One-Liners for the Exam</h2>
+
+  <pre><code># Force delete a stuck pod immediately
+kubectl delete pod nginx --force --grace-period=0
+
+# Replace a resource (delete + recreate from file)
+kubectl replace --force -f pod.yaml
+
+# Quickly test if a Service is reachable from inside the cluster
+kubectl run test --image=busybox --rm -it --restart=Never -- \
+  wget -qO- http://my-service.default.svc.cluster.local
+
+# Check what permissions a ServiceAccount has
+kubectl auth can-i list pods --as=system:serviceaccount:default:my-sa
+
+# View resource usage on nodes
+kubectl top nodes
+
+# View resource usage on pods
+kubectl top pods -A
+
+# Get events sorted by time (great for debugging)
+kubectl get events --sort-by=.metadata.creationTimestamp
+
+# Watch pods live (like watch kubectl get pods)
+kubectl get pods -w</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>13. Full Workflow Example — Exam-Style Task</h2>
+
+  <p>
+    <strong>Task:</strong> Create a Pod named <code>webapp</code> in namespace <code>dev</code>
+    using image <code>nginx:1.21</code>, with label <code>tier=frontend</code>,
+    exposing port 80.
+  </p>
+
+  <pre><code># Step 1 — make sure we're on the right context
+kubectl config use-context exam-cluster1
+
+# Step 2 — create the namespace if it doesn't exist
+kubectl create namespace dev
+
+# Step 3 — generate the YAML
+kubectl run webapp --image=nginx:1.21 --port=80 \
+  --labels="tier=frontend" -n dev \
+  --dry-run=client -o yaml > webapp.yaml
+
+# Step 4 — verify the YAML looks right
+cat webapp.yaml
+
+# Step 5 — apply it
+kubectl apply -f webapp.yaml
+
+# Step 6 — verify it's running
+kubectl get pod webapp -n dev
+kubectl describe pod webapp -n dev
+
+# Step 7 — confirm labels
+kubectl get pod webapp -n dev --show-labels</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <!-- QUIZ SECTION 1 — Concepts -->
+  <h2>🧠 Quiz — Part 1: Concepts & Commands</h2>
+
+  <div class="quiz" data-quiz="kubectl-q1">
+    <h3>kubectl — Concepts</h3>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="kubectl translates your commands into HTTP API calls to kube-apiserver. It never talks to etcd or nodes directly.">
+      <p>1. What does <code>kubectl get pods</code> actually do under the hood?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="kq1" value="a"> Connects directly to each node's kubelet to list pods</label>
+        <label><input type="radio" name="kq1" value="b"> Reads the etcd database directly</label>
+        <label><input type="radio" name="kq1" value="c"> Sends an HTTP GET request to kube-apiserver</label>
+        <label><input type="radio" name="kq1" value="d"> Queries kube-scheduler for pod placement info</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="kubectl get pods without -n uses the 'default' namespace unless you've changed your context's default namespace.">
+      <p>2. You run <code>kubectl get pods</code> and see no pods. The app is definitely running. What is the most likely reason?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="kq2" value="a"> kube-apiserver is down</label>
+        <label><input type="radio" name="kq2" value="b"> The pods are in a different namespace, not default</label>
+        <label><input type="radio" name="kq2" value="c"> The pods have no labels</label>
+        <label><input type="radio" name="kq2" value="d"> You need to use -o wide to see all pods</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="kubectl describe shows the Events section at the bottom which reveals exactly why a Pod failed — image pull errors, OOM kills, probe failures, etc.">
+      <p>3. A Pod is in <code>CrashLoopBackOff</code>. Which command gives the most useful diagnostic information?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="kq3" value="a"> kubectl get pod nginx -o yaml</label>
+        <label><input type="radio" name="kq3" value="b"> kubectl top pod nginx</label>
+        <label><input type="radio" name="kq3" value="c"> kubectl get events</label>
+        <label><input type="radio" name="kq3" value="d"> kubectl describe pod nginx</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="a"
+         data-explanation="--dry-run=client -o yaml generates the YAML without creating anything. Redirect to a file, edit, then apply.">
+      <p>4. What is the purpose of <code>--dry-run=client -o yaml</code> in the CKA exam?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="kq4" value="a"> Generate a YAML manifest without actually creating the resource</label>
+        <label><input type="radio" name="kq4" value="b"> Validate YAML syntax against the API server</label>
+        <label><input type="radio" name="kq4" value="c"> Test the command against a local Kubernetes simulator</label>
+        <label><input type="radio" name="kq4" value="d"> Show the YAML that was most recently applied</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="kubectl logs nginx --previous fetches logs from the last terminated container instance — essential when a Pod is restarting.">
+      <p>5. A Pod keeps restarting. You want to see the logs from its <em>last crashed run</em> (not the current one). Which command do you use?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="kq5" value="a"> kubectl logs nginx --all</label>
+        <label><input type="radio" name="kq5" value="b"> kubectl logs nginx --restart</label>
+        <label><input type="radio" name="kq5" value="c"> kubectl logs nginx --previous</label>
+        <label><input type="radio" name="kq5" value="d"> kubectl describe pod nginx --last-logs</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="kubectl config use-context switches your active context (cluster). Always run this before starting each exam task.">
+      <p>6. The CKA exam task says "use context <code>k8s-prod</code>". What do you run first?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="kq6" value="a"> kubectl set context k8s-prod</label>
+        <label><input type="radio" name="kq6" value="b"> kubectl config use-context k8s-prod</label>
+        <label><input type="radio" name="kq6" value="c"> kubectl switch-context k8s-prod</label>
+        <label><input type="radio" name="kq6" value="d"> kubectl context k8s-prod --apply</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('kubectl-q1')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('kubectl-q1')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="kubectl-q1-score"></div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <!-- QUIZ SECTION 2 — Read the command -->
+  <h2>🧠 Quiz — Part 2: Read the Command</h2>
+  <p>Look at each command and choose the correct description of what it does.</p>
+
+  <div class="quiz" data-quiz="kubectl-q2">
+    <h3>kubectl — Command Reading</h3>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="-A is short for --all-namespaces, and -o wide adds extra columns like Node and IP. Together they give a full cluster pod view.">
+      <p>1. What does this command do?</p>
+      <pre class="quiz-code">kubectl get pods -A -o wide</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="rq1" value="a"> Lists pods in the default namespace with YAML output</label>
+        <label><input type="radio" name="rq1" value="b"> Lists all pods across all namespaces with node and IP columns</label>
+        <label><input type="radio" name="rq1" value="c"> Lists pods in namespace "A" with wide output</label>
+        <label><input type="radio" name="rq1" value="d"> Lists all resources cluster-wide in wide format</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="This generates a Deployment manifest (3 replicas, nginx image) but does NOT create it. Output is redirected to deploy.yaml for editing.">
+      <p>2. What does this command produce?</p>
+      <pre class="quiz-code">kubectl create deployment web --image=nginx --replicas=3 \
+  --dry-run=client -o yaml > deploy.yaml</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="rq2" value="a"> Creates a deployment called web with 3 replicas</label>
+        <label><input type="radio" name="rq2" value="b"> Validates an existing deploy.yaml file</label>
+        <label><input type="radio" name="rq2" value="c"> Generates a Deployment YAML file without creating anything</label>
+        <label><input type="radio" name="rq2" value="d"> Exports an existing deployment named web to deploy.yaml</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="exec -it opens an interactive terminal (-i = stdin, -t = tty). The -- separates kubectl args from the command to run inside the container.">
+      <p>3. What happens when you run this?</p>
+      <pre class="quiz-code">kubectl exec -it nginx -- bash</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="rq3" value="a"> Runs bash on the node where nginx pod is running</label>
+        <label><input type="radio" name="rq3" value="b"> Executes bash and immediately exits (non-interactive)</label>
+        <label><input type="radio" name="rq3" value="c"> Creates a new bash container alongside nginx</label>
+        <label><input type="radio" name="rq3" value="d"> Opens an interactive bash shell inside the nginx container</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="a"
+         data-explanation="kubectl run with --rm -it --restart=Never creates a one-off Pod, runs the command interactively, then deletes the Pod when you exit. Perfect for quick network tests.">
+      <p>4. What is the purpose of this command?</p>
+      <pre class="quiz-code">kubectl run test --image=busybox --rm -it --restart=Never \
+  -- wget -qO- http://my-svc.default.svc.cluster.local</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="rq4" value="a"> Temporarily spins up a pod to test if a service is reachable, then deletes itself</label>
+        <label><input type="radio" name="rq4" value="b"> Creates a permanent busybox pod to monitor the service</label>
+        <label><input type="radio" name="rq4" value="c"> Restarts a service called my-svc in the default namespace</label>
+        <label><input type="radio" name="rq4" value="d"> Tests the DNS resolution of my-svc from outside the cluster</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="kubectl explain pod.spec.containers gives you the full field documentation for the containers array — field names, types, descriptions. Faster than opening docs in the exam.">
+      <p>5. When would you use this command during the exam?</p>
+      <pre class="quiz-code">kubectl explain pod.spec.containers</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="rq5" value="a"> To list all containers currently running in pods</label>
+        <label><input type="radio" name="rq5" value="b"> To look up the YAML field names and structure for pod containers without opening a browser</label>
+        <label><input type="radio" name="rq5" value="c"> To validate that a pod's container config is correct</label>
+        <label><input type="radio" name="rq5" value="d"> To show CPU and memory usage of containers</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="kubectl scale adjusts the replica count of a deployment live. --replicas=0 is a quick way to stop all pods of a deployment without deleting the deployment itself.">
+      <p>6. What does this command do?</p>
+      <pre class="quiz-code">kubectl scale deployment web --replicas=0 -n production</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="rq6" value="a"> Deletes the web deployment in production namespace</label>
+        <label><input type="radio" name="rq6" value="b"> Sets the minimum replicas to 0 for auto-scaling</label>
+        <label><input type="radio" name="rq6" value="c"> Stops all pods of the web deployment without deleting it</label>
+        <label><input type="radio" name="rq6" value="d"> Scales down the production namespace to 0 deployments</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('kubectl-q2')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('kubectl-q2')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="kubectl-q2-score"></div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <!-- QUIZ SECTION 3 — Write the command -->
+  <h2>🧠 Quiz — Part 3: Write the Command</h2>
+  <p>Given a task, choose the correct kubectl command. This simulates exam conditions.</p>
+
+  <div class="quiz" data-quiz="kubectl-q3">
+    <h3>kubectl — Command Writing</h3>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="kubectl get pods -n kube-system lists pods in the kube-system namespace where control plane components (coredns, kube-proxy, etc.) run.">
+      <p>1. You want to see all pods running in the <code>kube-system</code> namespace. Which command?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="wq1" value="a"> kubectl get pods --namespace=system</label>
+        <label><input type="radio" name="wq1" value="b"> kubectl get pods -n kube-system</label>
+        <label><input type="radio" name="wq1" value="c"> kubectl get pods kube-system</label>
+        <label><input type="radio" name="wq1" value="d"> kubectl get pods --system</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="kubectl run with --dry-run=client -o yaml generates the Pod YAML. Without dry-run it would immediately create the pod.">
+      <p>2. You need a Pod YAML template for a pod called <code>cache</code> using image <code>redis</code>. Which command generates it <em>without</em> creating the pod?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="wq2" value="a"> kubectl create pod cache --image=redis -o yaml</label>
+        <label><input type="radio" name="wq2" value="b"> kubectl run cache --image=redis --generate=yaml</label>
+        <label><input type="radio" name="wq2" value="c"> kubectl run cache --image=redis -o yaml</label>
+        <label><input type="radio" name="wq2" value="d"> kubectl run cache --image=redis --dry-run=client -o yaml</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="a"
+         data-explanation="kubectl config set-context --current --namespace=dev sets the default namespace for all future commands in the current context — no need to type -n dev every time.">
+      <p>3. You want to set your default namespace to <code>dev</code> for all subsequent commands. Which command?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="wq3" value="a"> kubectl config set-context --current --namespace=dev</label>
+        <label><input type="radio" name="wq3" value="b"> kubectl set namespace dev</label>
+        <label><input type="radio" name="wq3" value="c"> kubectl config use-namespace dev</label>
+        <label><input type="radio" name="wq3" value="d"> kubectl namespace set dev</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="kubectl delete pod --force --grace-period=0 immediately kills the pod. Without --force it waits for graceful shutdown (default 30s).">
+      <p>4. A pod called <code>stuck-pod</code> is not terminating. You need to force delete it immediately. Which command?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="wq4" value="a"> kubectl delete pod stuck-pod --now</label>
+        <label><input type="radio" name="wq4" value="b"> kubectl kill pod stuck-pod</label>
+        <label><input type="radio" name="wq4" value="c"> kubectl delete pod stuck-pod --force --grace-period=0</label>
+        <label><input type="radio" name="wq4" value="d"> kubectl delete pod stuck-pod --terminate=immediate</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="kubectl get events --sort-by=.metadata.creationTimestamp shows cluster events in time order — the fastest way to see what just happened in the cluster.">
+      <p>5. You want to see all recent cluster events sorted by time (newest last). Which command?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="wq5" value="a"> kubectl get events --order-by=time</label>
+        <label><input type="radio" name="wq5" value="b"> kubectl get events --sort-by=.metadata.creationTimestamp</label>
+        <label><input type="radio" name="wq5" value="c"> kubectl describe events --sort=timestamp</label>
+        <label><input type="radio" name="wq5" value="d"> kubectl logs --events --sort-by=time</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="kubectl auth can-i checks permissions. --as= impersonates a user or service account. This is how you verify RBAC is working correctly.">
+      <p>6. You want to check if service account <code>my-sa</code> in namespace <code>default</code> can list secrets. Which command?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="wq6" value="a"> kubectl check rbac --sa=my-sa --verb=list --resource=secrets</label>
+        <label><input type="radio" name="wq6" value="b"> kubectl get permissions sa/my-sa secrets</label>
+        <label><input type="radio" name="wq6" value="c"> kubectl describe sa my-sa --show-permissions</label>
+        <label><input type="radio" name="wq6" value="d"> kubectl auth can-i list secrets --as=system:serviceaccount:default:my-sa</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="a"
+         data-explanation="kubectl rollout status watches the rollout progress live. It exits 0 when complete or non-zero if it fails — useful in CI and exam rollout tasks.">
+      <p>7. After updating a deployment, you want to watch its rollout progress until complete. Which command?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="wq7" value="a"> kubectl rollout status deployment/web</label>
+        <label><input type="radio" name="wq7" value="b"> kubectl get deployment web --watch-rollout</label>
+        <label><input type="radio" name="wq7" value="c"> kubectl watch rollout deployment web</label>
+        <label><input type="radio" name="wq7" value="d"> kubectl describe deployment web --rollout</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('kubectl-q3')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('kubectl-q3')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="kubectl-q3-score"></div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>📖 Primary Source</h2>
+  <p>
+    Bookmark this — it is open during the exam and contains every kubectl command:
+    <a href="https://kubernetes.io/docs/reference/kubectl/cheatsheet/" target="_blank">
+      kubernetes.io — kubectl Cheat Sheet
+    </a>
+  </p>
+
+  <div class="callout callout-tip">
+    <strong>💬 Ask your teacher!</strong>
+    Want more practice on any command? Ask a follow-up question — your AI teacher
+    can give you more examples, explain flags in depth, or give you a timed drill.
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <nav class="lesson-nav">
+    <a href="0001-kubernetes-architecture.html">← Lesson 1: Architecture</a>
+    <a href="0003-pods-deployments-replicasets.html">Lesson 3: Pods & Deployments →</a>
+  </nav>
+
+</div>
+</body>
+</html>

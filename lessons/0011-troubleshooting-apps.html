@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 11 — Troubleshooting Application Failures | CKA Course</title>
+  <link rel="stylesheet" href="../assets/style.css">
+  <script src="../assets/quiz.js" defer></script>
+</head>
+<body>
+<div class="page">
+
+  <!-- ── Header ── -->
+  <header class="lesson-header">
+    <div class="breadcrumb">
+      <a href="../index.html">⎈ CKA Course</a> › Troubleshooting
+    </div>
+    <h1>Troubleshooting — Application Failures</h1>
+    <div class="meta">
+      <span>📘 Lesson 11 of 12</span>
+      <span>⏱ ~50 min</span>
+      <span>🎯 Domain 5: Troubleshooting <span class="exam-weight">30%</span></span>
+    </div>
+  </header>
+
+  <div class="progress-bar"><div class="progress-bar-fill" style="width:92%"></div></div>
+
+  <div class="callout callout-info">
+    <strong>🎯 Lesson Goal</strong>
+    Troubleshooting is <strong>30% of the CKA exam</strong> — the biggest domain.
+    Master the systematic approach to diagnose and fix broken Pods, Deployments,
+    Services, and config issues. Speed and method both matter here.
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>1. The Golden Troubleshooting Flow</h2>
+
+  <p>Always follow this order — don't skip steps:</p>
+
+  <pre><code>Step 1 → kubectl get       (what's the STATUS?)
+Step 2 → kubectl describe  (WHY is it in that status? Events!)
+Step 3 → kubectl logs      (what is the app saying?)
+Step 4 → kubectl exec      (get inside and investigate)
+Step 5 → kubectl get events (cluster-wide timeline)</code></pre>
+
+  <div class="callout callout-tip">
+    <strong>💡 Events are your best friend</strong>
+    <code>kubectl describe pod</code> shows Events at the bottom —
+    this is the FIRST place to look. 90% of issues are explained there.
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>2. Pod Failure Patterns — All Status Codes</h2>
+
+  <table>
+    <thead><tr><th>Status</th><th>Cause</th><th>Fix</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><code>Pending</code></td>
+        <td>No node available — insufficient resources, taint, affinity mismatch</td>
+        <td><code>kubectl describe pod</code> → check Events</td>
+      </tr>
+      <tr>
+        <td><code>ImagePullBackOff</code></td>
+        <td>Wrong image name/tag, private registry no auth</td>
+        <td>Fix image name or add imagePullSecret</td>
+      </tr>
+      <tr>
+        <td><code>CrashLoopBackOff</code></td>
+        <td>Container starts then crashes repeatedly</td>
+        <td><code>kubectl logs --previous</code></td>
+      </tr>
+      <tr>
+        <td><code>OOMKilled</code></td>
+        <td>Memory limit exceeded</td>
+        <td>Increase memory limit</td>
+      </tr>
+      <tr>
+        <td><code>Error</code></td>
+        <td>Container exited with non-zero code</td>
+        <td><code>kubectl logs</code> → check exit reason</td>
+      </tr>
+      <tr>
+        <td><code>Terminating</code></td>
+        <td>Pod stuck deleting (finalizers/node down)</td>
+        <td><code>kubectl delete pod --force --grace-period=0</code></td>
+      </tr>
+      <tr>
+        <td><code>ContainerCreating</code></td>
+        <td>Waiting for image pull or volume mount</td>
+        <td><code>kubectl describe pod</code> → Events</td>
+      </tr>
+      <tr>
+        <td><code>RunContainerError</code></td>
+        <td>Container command error (wrong entrypoint)</td>
+        <td>Fix command/args in Pod spec</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>3. Scenario: Pod Stuck in Pending</h2>
+
+  <pre><code>kubectl get pods
+# NAME    READY   STATUS    RESTARTS
+# myapp   0/1     Pending   0         ← stuck!
+
+kubectl describe pod myapp</code></pre>
+
+  <h3>Case A — Insufficient Resources</h3>
+  <pre><code># Events section shows:
+# Warning  FailedScheduling  pod/myapp
+# 0/3 nodes are available:
+# 3 Insufficient cpu.          ← no node has enough CPU
+
+# Fix: reduce resource requests OR add more nodes
+kubectl describe node worker-1 | grep -A5 "Allocated resources"
+# CPU: 1900m/2000m used   ← nearly full!
+
+# Edit pod to reduce requests
+kubectl edit pod myapp
+# or delete and recreate with lower requests</code></pre>
+
+  <h3>Case B — Taint Mismatch</h3>
+  <pre><code># Events:
+# 0/3 nodes are available:
+# 3 node(s) had untolerated taint {gpu: true}
+
+# Fix: add toleration to pod OR remove taint from node
+kubectl taint node worker-1 gpu=true:NoSchedule-   # remove taint</code></pre>
+
+  <h3>Case C — Node Selector / Affinity Mismatch</h3>
+  <pre><code># Events:
+# 0/3 nodes are available:
+# 3 node(s) didn't match Pod's node affinity/selector
+
+# Fix: label a node to match
+kubectl label node worker-1 disk=ssd</code></pre>
+
+  <h3>Case D — PVC Not Bound</h3>
+  <pre><code># Events:
+# persistentvolumeclaim "my-pvc" not found
+# or: pod has unbound immediate PersistentVolumeClaims
+
+kubectl get pvc
+# NAME     STATUS    VOLUME   CAPACITY
+# my-pvc   Pending   ←        ← PVC not bound!
+
+kubectl describe pvc my-pvc
+# Events: no matching PV found</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>4. Scenario: CrashLoopBackOff</h2>
+
+  <pre><code>kubectl get pods
+# NAME    READY   STATUS             RESTARTS
+# myapp   0/1     CrashLoopBackOff   5        ← keeps crashing
+
+# Step 1 — current logs (may be empty if crashed fast)
+kubectl logs myapp
+
+# Step 2 — logs from PREVIOUS crashed container
+kubectl logs myapp --previous
+# Error: config file /etc/app/config.yaml not found ← found it!
+
+# Step 3 — describe for events
+kubectl describe pod myapp
+# State: Waiting (CrashLoopBackOff)
+# Last State: Terminated (exit code 1)</code></pre>
+
+  <h3>Common CrashLoopBackOff Causes</h3>
+  <pre><code># 1. Missing ConfigMap/Secret
+# Error: environment variable DB_HOST not set
+kubectl get configmap app-config   # does it exist?
+kubectl get secret db-secret       # does it exist?
+
+# 2. Wrong command/args
+kubectl describe pod myapp | grep -A3 "Command:"
+# fix: edit command in pod spec
+
+# 3. Missing volume / wrong mountPath
+kubectl describe pod myapp | grep -A10 "Volumes:"
+
+# 4. App bug — check logs
+kubectl logs myapp --previous | tail -20</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>5. Scenario: ImagePullBackOff</h2>
+
+  <pre><code>kubectl get pods
+# NAME    READY   STATUS             RESTARTS
+# myapp   0/1     ImagePullBackOff   0
+
+kubectl describe pod myapp
+# Events:
+# Warning  Failed  Failed to pull image "ngnix:1.21":
+#          rpc error: ... not found      ← typo! "ngnix" not "nginx"</code></pre>
+
+  <h3>Fix Options</h3>
+  <pre><code># Fix 1 — wrong image name (typo)
+kubectl set image pod/myapp myapp=nginx:1.21
+
+# Fix 2 — private registry (no auth)
+kubectl create secret docker-registry regcred \
+  --docker-server=registry.company.com \
+  --docker-username=user \
+  --docker-password=pass
+
+# Add to pod spec:
+spec:
+  imagePullSecrets:
+  - name: regcred
+  containers:
+  - image: registry.company.com/myapp:1.0
+
+# Fix 3 — wrong tag
+kubectl set image pod/myapp myapp=nginx:latest</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>6. Scenario: Service Not Reaching Pods</h2>
+
+  <p>Pod is running but traffic isn't flowing through the Service.</p>
+
+  <pre><code># Step 1 — check service exists
+kubectl get svc web-svc
+
+# Step 2 — check endpoints (MOST IMPORTANT STEP!)
+kubectl get endpoints web-svc
+# NAME      ENDPOINTS
+# web-svc   &lt;none&gt;     ← empty! selector mismatch ❌
+
+# Step 3 — compare service selector vs pod labels
+kubectl describe svc web-svc | grep Selector
+# Selector: app=web
+
+kubectl get pods --show-labels
+# NAME    LABELS
+# myapp   app=myapp    ← "myapp" not "web"! mismatch ❌
+
+# Fix: update service selector OR pod label
+kubectl label pod myapp app=web   # add correct label
+# OR edit service selector
+kubectl edit svc web-svc          # change selector to app=myapp</code></pre>
+
+  <h3>Service Troubleshooting Checklist</h3>
+  <pre><code># 1. Endpoints empty?
+kubectl get endpoints web-svc      # must show pod IPs
+
+# 2. Right port?
+kubectl describe svc web-svc | grep -E "Port|TargetPort"
+# Port: 80  TargetPort: 8080
+# → pod must listen on 8080
+
+# 3. DNS working?
+kubectl run test --image=busybox --rm -it --restart=Never \
+  -- nslookup web-svc.default.svc.cluster.local
+
+# 4. Can reach pod directly?
+kubectl run test --image=busybox --rm -it --restart=Never \
+  -- wget -qO- http://10.244.1.4:8080   # pod IP directly</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>7. Scenario: Deployment Not Rolling Out</h2>
+
+  <pre><code>kubectl rollout status deployment/web
+# Waiting for deployment "web" rollout to finish:
+# 1 out of 3 new replicas have been updated...
+# (stuck for minutes)
+
+# Check pods
+kubectl get pods
+# NAME                    READY   STATUS             RESTARTS
+# web-new-7d9f-abc        0/1     ImagePullBackOff   0  ← new pod failing!
+# web-old-5c8e-xyz        1/1     Running            0  ← old pod still up
+
+# Fix new pod issue → rollout continues
+# OR rollback immediately
+kubectl rollout undo deployment/web</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>8. Scenario: ConfigMap/Secret Issues</h2>
+
+  <pre><code># Pod CrashLoopBackOff — missing ConfigMap
+kubectl logs myapp --previous
+# Error: environment variable DB_HOST not set
+
+# Check if ConfigMap exists
+kubectl get configmap app-config
+# Error from server (NotFound): configmaps "app-config" not found ← !
+
+# Fix: create the missing ConfigMap
+kubectl create configmap app-config \
+  --from-literal=DB_HOST=localhost
+
+# Pod restarts automatically and picks it up ✅</code></pre>
+
+  <pre><code># Wrong key name in ConfigMap reference
+kubectl describe pod myapp
+# Events:
+# Warning  Failed  Error: couldn't find key DB_HOST
+#          in ConfigMap default/app-config
+
+# Check actual keys in ConfigMap
+kubectl get configmap app-config -o yaml
+# data:
+#   DATABASE_HOST: localhost   ← key is DATABASE_HOST not DB_HOST!
+
+# Fix: update pod env to use correct key name
+kubectl edit pod myapp</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>9. Scenario: OOMKilled</h2>
+
+  <pre><code>kubectl get pods
+# NAME    READY   STATUS      RESTARTS
+# myapp   0/1     OOMKilled   3
+
+kubectl describe pod myapp
+# Last State: Terminated
+#   Reason: OOMKilled       ← memory limit exceeded!
+#   Exit Code: 137
+
+# Check current limits
+kubectl get pod myapp -o yaml | grep -A4 resources
+# limits:
+#   memory: 64Mi            ← too low!
+
+# Fix: increase memory limit
+kubectl set resources pod myapp --limits=memory=256Mi
+# OR for deployment:
+kubectl set resources deployment/web \
+  --limits=memory=256Mi \
+  --requests=memory=128Mi</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>10. Useful Debug Commands — Cheat Sheet</h2>
+
+  <pre><code"># ── Pod Debugging ──────────────────────────────
+kubectl get pods -A                          # all pods all namespaces
+kubectl get pods -o wide                     # show node + IP
+kubectl describe pod &lt;name&gt;                  # events + full spec
+kubectl logs &lt;pod&gt;                           # current logs
+kubectl logs &lt;pod&gt; --previous               # crashed container logs
+kubectl logs &lt;pod&gt; -c &lt;container&gt;           # specific container
+kubectl logs &lt;pod&gt; --tail=50                # last 50 lines
+kubectl exec -it &lt;pod&gt; -- sh                # shell into pod
+kubectl exec &lt;pod&gt; -- env                   # check env vars
+kubectl exec &lt;pod&gt; -- cat /etc/config/app   # check mounted files
+
+# ── Service Debugging ───────────────────────────
+kubectl get endpoints &lt;svc&gt;                 # pod IPs behind svc
+kubectl describe svc &lt;svc&gt;                  # selector + ports
+kubectl run test --image=busybox --rm -it --restart=Never \
+  -- wget -qO- http://&lt;svc&gt;:&lt;port&gt;         # test connectivity
+kubectl run test --image=busybox --rm -it --restart=Never \
+  -- nslookup &lt;svc&gt;.&lt;ns&gt;.svc.cluster.local # test DNS
+
+# ── Events ──────────────────────────────────────
+kubectl get events -n &lt;ns&gt;                  # namespace events
+kubectl get events --sort-by=.lastTimestamp  # sorted by time
+kubectl describe pod &lt;name&gt; | grep -A20 Events  # pod events
+
+# ── Resource Inspection ─────────────────────────
+kubectl get pod &lt;name&gt; -o yaml              # full pod spec
+kubectl top pods                             # CPU/mem usage
+kubectl top nodes                            # node resource usage</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>11. Exam-Style Full Workflow</h2>
+
+  <p><strong>Task:</strong> App is not accessible. Fix it.</p>
+
+  <pre><code># Step 1 — Overview
+kubectl get pods,svc,endpoints -n production
+
+# Step 2 — Check pod status
+kubectl get pods -n production
+# web-xxx   0/1   CrashLoopBackOff   5
+
+# Step 3 — Get crash reason
+kubectl logs web-xxx -n production --previous
+# Error: DB_HOST environment variable not set
+
+# Step 4 — Check if ConfigMap exists
+kubectl get configmap -n production
+# (empty — ConfigMap missing!)
+
+# Step 5 — Create missing ConfigMap
+kubectl create configmap app-config \
+  --from-literal=DB_HOST=mysql-svc \
+  --from-literal=DB_PORT=3306 \
+  -n production
+
+# Step 6 — Wait for pod to restart
+kubectl get pods -n production -w
+# web-xxx   1/1   Running   6   ← now running ✅
+
+# Step 7 — Test service connectivity
+kubectl run test --image=busybox --rm -it --restart=Never \
+  -n production \
+  -- wget -qO- http://web-svc:80
+# &lt;html&gt;...  ← app responding ✅</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <!-- QUIZ 1 -->
+  <h2>🧠 Quiz — Part 1: Concepts</h2>
+
+  <div class="quiz" data-quiz="trb-q1">
+    <h3>Troubleshooting — Concepts</h3>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="kubectl logs --previous fetches logs from the last terminated container instance. Essential for CrashLoopBackOff where the current container may have no logs yet.">
+      <p>1. A pod is in <code>CrashLoopBackOff</code>. <code>kubectl logs myapp</code> shows nothing. Why and what do you run next?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="tq1" value="a"> Logs are disabled — enable with kubectl logs --enable myapp</label>
+        <label><input type="radio" name="tq1" value="b"> Container crashed before writing logs — run kubectl logs myapp --previous</label>
+        <label><input type="radio" name="tq1" value="c"> Pod is too new — wait 5 minutes for logs to appear</label>
+        <label><input type="radio" name="tq1" value="d"> Use kubectl describe pod instead — logs don't work for crashed pods</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="Empty endpoints = selector mismatch. The Service selector labels don't match any running Pod labels. This is the most common Service issue in the CKA exam.">
+      <p>2. <code>kubectl get endpoints web-svc</code> shows <code>&lt;none&gt;</code>. What does this mean?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="tq2" value="a"> The Service has no ports configured</label>
+        <label><input type="radio" name="tq2" value="b"> The Service was just created and hasn't started yet</label>
+        <label><input type="radio" name="tq2" value="c"> The Service selector doesn't match any running Pod labels</label>
+        <label><input type="radio" name="tq2" value="d"> The Service type is ClusterIP which has no endpoints</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="ImagePullBackOff means K8s cannot pull the container image. Most common causes: typo in image name, wrong tag, or private registry without imagePullSecret.">
+      <p>3. A Pod shows <code>ImagePullBackOff</code>. <code>kubectl describe pod</code> shows "not found". What is the most likely cause?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="tq3" value="a"> The node doesn't have enough disk space</label>
+        <label><input type="radio" name="tq3" value="b"> The container runtime is not running</label>
+        <label><input type="radio" name="tq3" value="c"> The pod spec is missing resource limits</label>
+        <label><input type="radio" name="tq3" value="d"> The image name or tag is wrong / image doesn't exist in the registry</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="a"
+         data-explanation="Exit code 137 = OOMKilled (128 + 9 SIGKILL). The Linux kernel kills the container when it exceeds memory limit. Fix: increase memory limit.">
+      <p>4. <code>kubectl describe pod</code> shows <code>Last State: Terminated, Exit Code: 137</code>. What happened?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="tq4" value="a"> Container was OOMKilled — exceeded memory limit</label>
+        <label><input type="radio" name="tq4" value="b"> Container exited cleanly with success</label>
+        <label><input type="radio" name="tq4" value="c"> Container was manually killed by an admin</label>
+        <label><input type="radio" name="tq4" value="d"> Container failed to start due to wrong image</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="kubectl get events --sort-by=.lastTimestamp shows all cluster events in time order. This gives a cluster-wide timeline of what happened — useful when describe pod doesn't show enough.">
+      <p>5. You want a cluster-wide timeline of what just happened. Which command?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="tq5" value="a"> kubectl get pods --all-namespaces --sort-by=age</label>
+        <label><input type="radio" name="tq5" value="b"> kubectl get events --sort-by=.lastTimestamp</label>
+        <label><input type="radio" name="tq5" value="c"> kubectl describe cluster --events</label>
+        <label><input type="radio" name="tq5" value="d"> kubectl logs --all-pods --since=1h</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="Pending with FailedScheduling and 'Insufficient cpu' means no node has enough free CPU to satisfy the pod's resource requests. Fix: reduce requests or free up node capacity.">
+      <p>6. Pod is Pending. Events show: <code>0/3 nodes available: 3 Insufficient cpu</code>. What is the fix?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="tq6" value="a"> Restart the kube-scheduler</label>
+        <label><input type="radio" name="tq6" value="b"> Delete other pods to free up CPU</label>
+        <label><input type="radio" name="tq6" value="c"> Reduce the pod's CPU requests or add more nodes</label>
+        <label><input type="radio" name="tq6" value="d"> Add a toleration for cpu=insufficient</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('trb-q1')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('trb-q1')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="trb-q1-score"></div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <!-- QUIZ 2 — Diagnose the Scenario -->
+  <h2>🧠 Quiz — Part 2: Diagnose the Scenario</h2>
+
+  <div class="quiz" data-quiz="trb-q2">
+    <h3>Troubleshooting — Read the Output</h3>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="'couldn't find key DB_HOST in ConfigMap' means the ConfigMap exists but the key name is wrong. Check actual keys with kubectl get configmap app-config -o yaml.">
+      <p>1. Pod describe shows this event. What is wrong and what do you check next?</p>
+      <pre class="quiz-code">Warning  Failed  Error: couldn't find key DB_HOST
+         in ConfigMap default/app-config</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="drq1" value="a"> ConfigMap app-config doesn't exist — create it</label>
+        <label><input type="radio" name="drq1" value="b"> ConfigMap exists but key DB_HOST is wrong name — check actual keys with kubectl get configmap app-config -o yaml</label>
+        <label><input type="radio" name="drq1" value="c"> Pod is in wrong namespace — move it to default</label>
+        <label><input type="radio" name="drq1" value="d"> ConfigMap needs to be mounted as volume not env var</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="Service selector is app=web but pod label is app=myapp. They don't match — endpoints will be empty. Fix: label pod with app=web or change service selector to app=myapp.">
+      <p>2. What is wrong here and how do you fix it?</p>
+      <pre class="quiz-code">kubectl describe svc web-svc | grep Selector
+# Selector: app=web
+
+kubectl get pods --show-labels
+# NAME    LABELS
+# myapp   app=myapp, tier=frontend</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="drq2" value="a"> Service port is wrong — change to match pod port</label>
+        <label><input type="radio" name="drq2" value="b"> Pod needs a readiness probe added</label>
+        <label><input type="radio" name="drq2" value="c"> Service type should be NodePort not ClusterIP</label>
+        <label><input type="radio" name="drq2" value="d"> Selector mismatch — add label app=web to pod or change service selector to app=myapp</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="a"
+         data-explanation="Pod has toleration for gpu=true:NoSchedule but no nodeSelector. It CAN schedule on the GPU node but may land on worker-1 or worker-2 instead. Add nodeSelector: gpu=true to guarantee GPU node placement.">
+      <p>3. ML training pod keeps landing on worker-1 instead of gpu-node. What is missing?</p>
+      <pre class="quiz-code">spec:
+  tolerations:
+  - key: "gpu"
+    operator: "Equal"
+    value: "true"
+    effect: "NoSchedule"
+  containers:
+  - name: trainer
+    image: tensorflow:latest</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="drq3" value="a"> Missing nodeSelector: gpu: "true" — toleration allows but doesn't guarantee GPU node placement</label>
+        <label><input type="radio" name="drq3" value="b"> Toleration effect should be NoExecute not NoSchedule</label>
+        <label><input type="radio" name="drq3" value="c"> Missing resource limit for nvidia.com/gpu</label>
+        <label><input type="radio" name="drq3" value="d"> The taint on gpu-node needs to be removed</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('trb-q2')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('trb-q2')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="trb-q2-score"></div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <!-- QUIZ 3 — Write the Command -->
+  <h2>🧠 Quiz — Part 3: Write the Command</h2>
+
+  <div class="quiz" data-quiz="trb-q3">
+    <h3>Troubleshooting — Command Writing</h3>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="kubectl describe pod shows the Events section which reveals exactly why a pod failed — image pull errors, scheduling failures, volume mount issues, probe failures etc.">
+      <p>1. A pod is in Error state. What is the FIRST command to run to find out why?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="twq1" value="a"> kubectl logs myapp</label>
+        <label><input type="radio" name="twq1" value="b"> kubectl get pod myapp -o yaml</label>
+        <label><input type="radio" name="twq1" value="c"> kubectl describe pod myapp</label>
+        <label><input type="radio" name="twq1" value="d"> kubectl exec -it myapp -- sh</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="kubectl exec pod -- env lists all environment variables inside the container. This verifies ConfigMap/Secret env vars were actually injected and shows their values.">
+      <p>2. Verify that environment variables from a ConfigMap are correctly injected into pod <code>myapp</code>. Which command?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="twq2" value="a"> kubectl get configmap --injected-in=myapp</label>
+        <label><input type="radio" name="twq2" value="b"> kubectl exec myapp -- env</label>
+        <label><input type="radio" name="twq2" value="c"> kubectl describe pod myapp | grep ConfigMap</label>
+        <label><input type="radio" name="twq2" value="d"> kubectl logs myapp | grep env</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="kubectl top pods shows current CPU and memory usage for all pods. Essential for identifying which pod is consuming too many resources or approaching its limits.">
+      <p>3. Which pod is consuming the most memory right now? Which command?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="twq3" value="a"> kubectl get pods -o wide --sort-by=memory</label>
+        <label><input type="radio" name="twq3" value="b"> kubectl describe nodes | grep memory</label>
+        <label><input type="radio" name="twq3" value="c"> kubectl get pods --show-resources</label>
+        <label><input type="radio" name="twq3" value="d"> kubectl top pods --sort-by=memory</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="a"
+         data-explanation="kubectl run with busybox --rm -it --restart=Never creates a one-off debug pod. wget -qO- tests HTTP connectivity to the service. -q = quiet, O- = print to stdout.">
+      <p>4. Test if Service <code>web-svc</code> on port 80 is reachable from inside the cluster. Which command?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="twq4" value="a"> kubectl run test --image=busybox --rm -it --restart=Never -- wget -qO- http://web-svc:80</label>
+        <label><input type="radio" name="twq4" value="b"> kubectl curl svc/web-svc:80</label>
+        <label><input type="radio" name="twq4" value="c"> kubectl exec svc/web-svc -- wget localhost:80</label>
+        <label><input type="radio" name="twq4" value="d"> kubectl port-forward svc/web-svc 80:80 --test</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('trb-q3')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('trb-q3')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="trb-q3-score"></div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>📖 Primary Source</h2>
+  <p>
+    <a href="https://kubernetes.io/docs/tasks/debug/debug-application/" target="_blank">
+      kubernetes.io — Debug Running Pods
+    </a> &nbsp;|&nbsp;
+    <a href="https://kubernetes.io/docs/tasks/debug/debug-service/" target="_blank">
+      kubernetes.io — Debug Services
+    </a>
+  </p>
+
+  <div class="callout callout-tip">
+    <strong>💬 Ask your teacher!</strong>
+    Want more scenarios — Ingress failures, NetworkPolicy blocks,
+    readiness/liveness probe failures? Ask a follow-up!
+  </div>
+
+  <nav class="lesson-nav">
+    <a href="0010-configmaps-secrets.html">← Lesson 10: ConfigMaps &amp; Secrets</a>
+    <a href="0012-troubleshooting-nodes.html">Lesson 12: Troubleshooting Nodes →</a>
+  </nav>
+
+</div>
+</body>
+</html>

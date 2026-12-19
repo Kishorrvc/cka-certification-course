@@ -4,7 +4,7 @@
 :root {
   --bg: #fafaf8;
   --fg: #1a1a1a;
-  --accent: #7c3aed;       /* AI purple */
+  --accent: #326ce5;       /* Kubernetes blue */
   --accent-light: #e8f0fe;
   --success: #1e7e34;
   --danger: #c0392b;

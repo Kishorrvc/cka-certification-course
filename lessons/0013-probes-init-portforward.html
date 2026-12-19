@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 13 — Probes, Init Containers & port-forward | CKA Course</title>
+  <link rel="stylesheet" href="../assets/style.css">
+  <script src="../assets/quiz.js" defer></script>
+</head>
+<body>
+<div class="page">
+
+  <!-- ── Header ── -->
+  <header class="lesson-header">
+    <div class="breadcrumb">
+      <a href="../index.html">⎈ CKA Course</a> › Workloads &amp; Troubleshooting
+    </div>
+    <h1>Probes, Init Containers &amp; port-forward</h1>
+    <div class="meta">
+      <span>📘 Lesson 13 — Supplementary</span>
+      <span>⏱ ~40 min</span>
+      <span>🎯 Domains 2 &amp; 5: Workloads + Troubleshooting</span>
+    </div>
+  </header>
+
+  <div class="progress-bar"><div class="progress-bar-fill" style="width:100%"></div></div>
+
+  <div class="callout callout-info">
+    <strong>🎯 Lesson Goal</strong>
+    Cover three exam-tested topics missed in earlier lessons:
+    <strong>Readiness &amp; Liveness Probes</strong> (self-healing apps),
+    <strong>Init Containers</strong> (setup before app starts), and
+    <strong>kubectl port-forward</strong> (local debugging tool).
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>1. Why Probes Exist</h2>
+
+  <p>
+    Without probes, Kubernetes has no way to know if your app is
+    <em>actually working</em> — it just sees the container is running.
+  </p>
+
+  <pre><code>Without probes:
+  Container running → K8s assumes app is healthy ✅
+  But app might be:
+    → crashed internally (process still running but hung)
+    → starting up (not ready to serve traffic yet)
+    → deadlocked (running but not responding)
+
+With probes:
+  K8s actively checks app health ✅
+  Takes action automatically if check fails ✅</code></pre>
+
+  <h3>Three Types of Probes</h3>
+  <table>
+    <thead><tr><th>Probe</th><th>Question it answers</th><th>Action on failure</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><code>livenessProbe</code></td>
+        <td>Is the app still alive?</td>
+        <td>Restart the container</td>
+      </tr>
+      <tr>
+        <td><code>readinessProbe</code></td>
+        <td>Is the app ready to serve traffic?</td>
+        <td>Remove from Service endpoints (no traffic sent)</td>
+      </tr>
+      <tr>
+        <td><code>startupProbe</code></td>
+        <td>Has the app finished starting up?</td>
+        <td>Delays liveness/readiness checks until startup done</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>2. Liveness Probe — "Is It Alive?"</h2>
+
+  <p>
+    Kubelet runs this check periodically. If it fails → container restarted.
+    Use for detecting deadlocks, hung processes.
+  </p>
+
+  <h3>HTTP Probe — Most Common</h3>
+  <pre><code>spec:
+  containers:
+  - name: web
+    image: myapp:1.0
+    livenessProbe:
+      httpGet:
+        path: /healthz      # endpoint to check
+        port: 8080          # port to call
+      initialDelaySeconds: 10   # wait 10s before first check
+      periodSeconds: 5          # check every 5s
+      failureThreshold: 3       # restart after 3 consecutive failures
+      timeoutSeconds: 2         # fail if no response in 2s</code></pre>
+
+  <pre><code># What K8s does:
+# Every 5 seconds: GET http://pod-ip:8080/healthz
+# Response 200-399 → healthy ✅
+# Response 400+ or timeout → failure
+# 3 consecutive failures → container restarted ✅</code></pre>
+
+  <h3>TCP Probe — Check Port is Open</h3>
+  <pre><code">livenessProbe:
+  tcpSocket:
+    port: 3306              # just checks TCP connection opens
+  initialDelaySeconds: 15
+  periodSeconds: 10</code></pre>
+
+  <h3>Exec Probe — Run a Command</h3>
+  <pre><code">livenessProbe:
+  exec:
+    command:
+    - cat
+    - /tmp/healthy          # exit 0 = healthy, exit 1 = unhealthy
+  initialDelaySeconds: 5
+  periodSeconds: 5</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>3. Readiness Probe — "Is It Ready?"</h2>
+
+  <p>
+    Controls whether pod receives traffic from a Service.
+    Pod stays Running but is <strong>removed from endpoints</strong> until ready.
+  </p>
+
+  <pre><code">spec:
+  containers:
+  - name: web
+    image: myapp:1.0
+    readinessProbe:
+      httpGet:
+        path: /ready        # readiness endpoint
+        port: 8080
+      initialDelaySeconds: 5
+      periodSeconds: 3
+      successThreshold: 1   # mark ready after 1 success
+      failureThreshold: 3   # remove from endpoints after 3 failures</code></pre>
+
+  <pre><code># Scenario:
+kubectl get pods
+# NAME    READY   STATUS
+# web     0/1     Running   ← container running but NOT ready!
+#         ↑
+#         0/1 = readiness probe failing
+#         pod removed from Service endpoints
+#         no traffic sent here until probe passes ✅
+
+# Check why readiness failing
+kubectl describe pod web | grep -A10 "Readiness"
+# Readiness: http-get http://:8080/ready
+# Failure threshold: 3
+# Last probe result: failure (HTTP 503)</code></pre>
+
+  <div class="callout callout-tip">
+    <strong>💡 Liveness vs Readiness — Key Difference</strong>
+    <strong>Liveness failure</strong> → container RESTARTED (pod recycled).<br>
+    <strong>Readiness failure</strong> → pod REMOVED FROM SERVICE (no restart, still running).<br>
+    Use readiness for slow-starting apps, maintenance mode.
+    Use liveness for detecting hung/deadlocked processes.
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>4. Startup Probe — "Has It Started?"</h2>
+
+  <p>
+    For <strong>slow-starting apps</strong> (e.g. Java apps, legacy apps).
+    Prevents liveness probe from killing pod before it finishes booting.
+  </p>
+
+  <pre><code">spec:
+  containers:
+  - name: slow-app
+    image: legacy-java:1.0
+    startupProbe:
+      httpGet:
+        path: /healthz
+        port: 8080
+      failureThreshold: 30    # allow up to 30 * 10s = 5 minutes to start!
+      periodSeconds: 10
+
+    livenessProbe:            # only kicks in AFTER startupProbe succeeds
+      httpGet:
+        path: /healthz
+        port: 8080
+      periodSeconds: 5</code></pre>
+
+  <pre><code># Without startupProbe:
+# App takes 3 minutes to start
+# livenessProbe starts checking after initialDelaySeconds (say 30s)
+# App not ready → liveness fails → restart → infinite loop! ❌
+
+# With startupProbe:
+# startupProbe runs first (up to 5 min)
+# Once startup succeeds → liveness takes over ✅</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>5. Probe Parameters — Full Reference</h2>
+
+  <table>
+    <thead><tr><th>Parameter</th><th>Default</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td><code>initialDelaySeconds</code></td><td>0</td><td>Wait before first probe</td></tr>
+      <tr><td><code>periodSeconds</code></td><td>10</td><td>How often to probe</td></tr>
+      <tr><td><code>timeoutSeconds</code></td><td>1</td><td>Fail if no response in N seconds</td></tr>
+      <tr><td><code>successThreshold</code></td><td>1</td><td>Consecutive successes to mark healthy</td></tr>
+      <tr><td><code>failureThreshold</code></td><td>3</td><td>Consecutive failures before action</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout callout-warn">
+    <strong>⚠️ Common Exam Trap</strong>
+    <code>successThreshold</code> must be 1 for liveness and startup probes.
+    Only readiness allows successThreshold &gt; 1.
+    Setting successThreshold: 3 on a livenessProbe = validation error!
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>6. Both Probes Together — Full Example</h2>
+
+  <pre><code">apiVersion: v1
+kind: Pod
+metadata:
+  name: web-app
+spec:
+  containers:
+  - name: web
+    image: nginx:1.21
+    ports:
+    - containerPort: 80
+    readinessProbe:         # remove from Service until ready
+      httpGet:
+        path: /
+        port: 80
+      initialDelaySeconds: 5
+      periodSeconds: 3
+    livenessProbe:          # restart if hung
+      httpGet:
+        path: /
+        port: 80
+      initialDelaySeconds: 15
+      periodSeconds: 10
+      failureThreshold: 3</code></pre>
+
+  <pre><code># Watch probe status
+kubectl describe pod web-app | grep -E "Liveness|Readiness|Ready"
+
+# See probe failures in events
+kubectl describe pod web-app | grep -A5 Events
+# Normal   Pulled     ← image pulled
+# Normal   Started    ← container started
+# Warning  Unhealthy  ← probe failing!
+# Normal   Killing    ← container being restarted</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>7. Init Containers — Setup Before Main App</h2>
+
+  <p>
+    <strong>Init containers</strong> run <em>before</em> the main app container starts.
+    They must complete successfully — if they fail, the main container never starts.
+  </p>
+
+  <pre><code">┌─────────────────────────────────────────────────┐
+│                    Pod                          │
+│                                                 │
+│  Init Container 1 → runs to completion ✅       │
+│  Init Container 2 → runs to completion ✅       │
+│       ↓                                         │
+│  Main Container  → starts now ✅                │
+│  (runs forever)                                 │
+└─────────────────────────────────────────────────┘</code></pre>
+
+  <h3>Common Use Cases</h3>
+  <pre><code"># 1. Wait for a dependency to be ready
+init: wait until database is accepting connections
+
+# 2. Run database migrations before app starts
+init: python manage.py migrate
+
+# 3. Download config files from external source
+init: wget http://config-server/app.yaml -O /config/app.yaml
+
+# 4. Set permissions on shared volumes
+init: chmod 777 /shared-data</code></pre>
+
+  <h3>Init Container YAML</h3>
+  <pre><code">apiVersion: v1
+kind: Pod
+metadata:
+  name: myapp
+spec:
+  initContainers:               # ← separate section from containers!
+  - name: wait-for-db
+    image: busybox
+    command:
+    - sh
+    - -c
+    - |
+      until nc -z mysql-svc 3306; do
+        echo "waiting for database..."
+        sleep 2
+      done
+      echo "database is ready!"
+
+  - name: run-migrations
+    image: myapp:1.0
+    command: ["python", "manage.py", "migrate"]
+
+  containers:                   # ← main container starts after ALL inits done
+  - name: web
+    image: myapp:1.0
+    ports:
+    - containerPort: 8080</code></pre>
+
+  <pre><code"># Pod status during init:
+kubectl get pods
+# NAME    READY   STATUS
+# myapp   0/1     Init:0/2    ← waiting for init container 1/2
+# myapp   0/1     Init:1/2    ← init 1 done, waiting for init 2
+# myapp   0/1     PodInitializing  ← all inits done, main starting
+# myapp   1/1     Running     ← fully ready ✅</code></pre>
+
+  <h3>Key Init Container Properties</h3>
+  <pre><code"># ✅ Run sequentially — one at a time, in order
+# ✅ Must exit 0 (success) to proceed to next
+# ✅ If any init fails → pod restarts (retries the failed init)
+# ✅ Share volumes with main container
+# ❌ No probes (liveness/readiness) — they run once and exit
+# ❌ No ports — they don't serve traffic</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>8. Debug Init Container Issues</h2>
+
+  <pre><code"># Pod stuck in Init:0/1 — init container failing
+kubectl describe pod myapp
+# Init Containers:
+#   wait-for-db:
+#     State: Running   ← still running (waiting for DB)
+#     or
+#     State: Terminated, Exit Code: 1  ← failed!
+
+# Get init container logs
+kubectl logs myapp -c wait-for-db
+# waiting for database...
+# waiting for database...     ← DB never became ready
+
+# Fix: ensure the dependency (mysql-svc) exists
+kubectl get svc mysql-svc     # does it exist?</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>9. kubectl port-forward — Local Debug Tool</h2>
+
+  <p>
+    Forwards a local port on your machine to a port inside the cluster.
+    No Service needed — directly access any Pod or Service.
+  </p>
+
+  <pre><code"># Forward local port 8080 → Pod port 80
+kubectl port-forward pod/nginx 8080:80
+
+# Now on your laptop:
+curl http://localhost:8080     ← reaches nginx pod directly! ✅
+
+# Forward to a Service
+kubectl port-forward svc/web-svc 8080:80
+
+# Forward to a Deployment (picks any ready pod)
+kubectl port-forward deployment/web 8080:80</code></pre>
+
+  <h3>Port Format</h3>
+  <pre><code"># Format: LOCAL_PORT:REMOTE_PORT
+kubectl port-forward pod/nginx 8080:80
+#                              ↑     ↑
+#                        your laptop  pod port
+
+# Same port both sides
+kubectl port-forward pod/nginx 80:80
+
+# Random local port (K8s assigns)
+kubectl port-forward pod/nginx :80
+# Forwarding from 127.0.0.1:54321 → 80</code></pre>
+
+  <h3>Runs in Foreground</h3>
+  <pre><code"># port-forward blocks your terminal
+kubectl port-forward pod/nginx 8080:80
+# Forwarding from 127.0.0.1:8080 -> 80
+# Forwarding from [::1]:8080 -> 80
+# (terminal blocked — Ctrl+C to stop)
+
+# Run in background
+kubectl port-forward pod/nginx 8080:80 &
+# [1] 12345
+# use it then kill it:
+kill %1</code></pre>
+
+  <h3>When to Use port-forward</h3>
+  <pre><code"># ✅ Debug a pod without exposing it via Service
+# ✅ Test internal services from local machine
+# ✅ Access admin dashboards (Grafana, Kibana)
+# ✅ Debug database pods directly
+# ✅ Test before creating a Service
+
+# ❌ NOT for production traffic (single connection, temporary)
+# ❌ NOT a replacement for Services</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>10. Exam-Style Full Workflow</h2>
+
+  <p><strong>Task:</strong> App pod keeps restarting. Add a liveness probe and ensure it only receives traffic when ready.</p>
+
+  <pre><code"># Step 1 — check current restarts
+kubectl get pods
+# NAME    READY   STATUS    RESTARTS
+# web     1/1     Running   8        ← keeps restarting!
+
+kubectl describe pod web | grep -A5 "Last State"
+# Last State: Terminated
+#   Reason: Error, Exit Code: 137   ← OOMKilled or hung process
+
+# Step 2 — generate YAML
+kubectl get pod web -o yaml > web-fixed.yaml
+
+# Step 3 — add probes
+vi web-fixed.yaml
+# Add under containers[0]:
+#   readinessProbe:
+#     httpGet:
+#       path: /healthz
+#       port: 8080
+#     initialDelaySeconds: 5
+#     periodSeconds: 3
+#   livenessProbe:
+#     httpGet:
+#       path: /healthz
+#       port: 8080
+#     initialDelaySeconds: 15
+#     periodSeconds: 10
+#     failureThreshold: 3
+
+# Step 4 — replace pod
+kubectl replace --force -f web-fixed.yaml
+
+# Step 5 — verify probes active
+kubectl describe pod web | grep -E "Liveness|Readiness"
+# Liveness:   http-get http://:8080/healthz ✅
+# Readiness:  http-get http://:8080/healthz ✅
+
+# Step 6 — port-forward to test locally
+kubectl port-forward pod/web 9090:8080 &
+curl http://localhost:9090/healthz
+# {"status":"ok"} ✅</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <!-- QUIZ 1 -->
+  <h2>🧠 Quiz — Part 1: Concepts</h2>
+
+  <div class="quiz" data-quiz="prb-q1">
+    <h3>Probes, Init Containers &amp; port-forward — Concepts</h3>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="Readiness failure removes the pod from Service endpoints — no traffic sent here. The container keeps running (no restart). Liveness failure = restart.">
+      <p>1. A pod's readiness probe is failing. What happens?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="pq1" value="a"> Container is restarted immediately</label>
+        <label><input type="radio" name="pq1" value="b"> Pod is removed from Service endpoints — no traffic sent to it</label>
+        <label><input type="radio" name="pq1" value="c"> Pod is deleted and recreated by the ReplicaSet</label>
+        <label><input type="radio" name="pq1" value="d"> Pod is cordoned from the node</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="Liveness probe failure triggers a container restart after failureThreshold consecutive failures. It's designed to recover from deadlocks and hung processes.">
+      <p>2. A liveness probe fails 3 times in a row (failureThreshold: 3). What happens?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="pq2" value="a"> Pod is removed from Service endpoints</label>
+        <label><input type="radio" name="pq2" value="b"> Pod is evicted to another node</label>
+        <label><input type="radio" name="pq2" value="c"> Container is restarted</label>
+        <label><input type="radio" name="pq2" value="d"> Pod is deleted permanently</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="startupProbe is designed for slow-starting apps. It runs first and prevents liveness/readiness from checking until startup succeeds. Without it, a slow-starting app gets killed before it's ready.">
+      <p>3. A Java app takes 3 minutes to start. Without a startupProbe, what problem occurs?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="pq3" value="a"> The pod can never be scheduled on a node</label>
+        <label><input type="radio" name="pq3" value="b"> The Service never gets endpoints</label>
+        <label><input type="radio" name="pq3" value="c"> The app runs fine — K8s waits automatically</label>
+        <label><input type="radio" name="pq3" value="d"> liveness probe fails during startup and keeps restarting the container in an infinite loop</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="a"
+         data-explanation="Init containers run sequentially — one at a time in order. Each must complete successfully (exit 0) before the next one starts. Main container only starts after ALL init containers complete.">
+      <p>4. A pod has 3 init containers. How do they run?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="pq4" value="a"> Sequentially — one at a time in order, each must succeed before next starts</label>
+        <label><input type="radio" name="pq4" value="b"> In parallel — all 3 run simultaneously</label>
+        <label><input type="radio" name="pq4" value="c"> Randomly — whichever the scheduler picks first</label>
+        <label><input type="radio" name="pq4" value="d"> Only the first one runs — the rest are backups</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="kubectl port-forward blocks the terminal while running. Ctrl+C stops the forwarding. Run with & to background it. It's a temporary debug tool, not for production traffic.">
+      <p>5. You run <code>kubectl port-forward pod/nginx 8080:80</code>. What happens to your terminal?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="pq5" value="a"> Command exits immediately — forwarding runs in background</label>
+        <label><input type="radio" name="pq5" value="b"> Terminal is blocked — Ctrl+C stops the forwarding</label>
+        <label><input type="radio" name="pq5" value="c"> A new terminal window opens for the forwarding</label>
+        <label><input type="radio" name="pq5" value="d"> Terminal shows live request logs from the pod</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="Init:0/2 means 0 out of 2 init containers have completed. The pod is waiting for the first init container to finish. Check init container logs with kubectl logs pod -c init-container-name.">
+      <p>6. Pod status shows <code>Init:0/2</code>. What does this mean?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="pq6" value="a"> Pod has 0 containers out of 2 running</label>
+        <label><input type="radio" name="pq6" value="b"> Pod failed to initialize — 0 success out of 2 attempts</label>
+        <label><input type="radio" name="pq6" value="c"> Pod is waiting — 0 of 2 init containers have completed</label>
+        <label><input type="radio" name="pq6" value="d"> Pod has 2 containers but 0 are ready</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('prb-q1')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('prb-q1')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="prb-q1-score"></div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <!-- QUIZ 2 — Read the YAML -->
+  <h2>🧠 Quiz — Part 2: Read the YAML</h2>
+
+  <div class="quiz" data-quiz="prb-q2">
+    <h3>Probes — YAML Reading</h3>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="initialDelaySeconds:10 waits 10s before first check. periodSeconds:5 checks every 5s. failureThreshold:3 means restart after 3 failures. So earliest restart = 10 + (3*5) = 25 seconds after container start.">
+      <p>1. When does K8s first check liveness, and when does it restart if failing?</p>
+      <pre class="quiz-code">livenessProbe:
+  httpGet:
+    path: /healthz
+    port: 8080
+  initialDelaySeconds: 10
+  periodSeconds: 5
+  failureThreshold: 3</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="yrq1" value="a"> First check at 5s, restarts after 1 failure</label>
+        <label><input type="radio" name="yrq1" value="b"> First check at 0s, restarts after 3 failures (15s)</label>
+        <label><input type="radio" name="yrq1" value="c"> First check at 10s, restarts after 3 consecutive failures (10 + 15 = 25s)</label>
+        <label><input type="radio" name="yrq1" value="d"> First check at 10s, restarts after 1 failure</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="This pod has an initContainer 'wait-for-db' that runs nc -z mysql-svc 3306 in a loop until port 3306 is open. Main container 'app' only starts after this init succeeds.">
+      <p>2. What does this pod do before starting the main container?</p>
+      <pre class="quiz-code">initContainers:
+- name: wait-for-db
+  image: busybox
+  command: ['sh','-c',
+    'until nc -z mysql-svc 3306; do sleep 2; done']
+containers:
+- name: app
+  image: myapp:1.0</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="yrq2" value="a"> Installs MySQL before starting the app</label>
+        <label><input type="radio" name="yrq2" value="b"> Waits until MySQL Service port 3306 is reachable before starting app</label>
+        <label><input type="radio" name="yrq2" value="c"> Creates a network connection between app and MySQL</label>
+        <label><input type="radio" name="yrq2" value="d"> Runs MySQL migrations automatically</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="kubectl port-forward pod/myapp 9090:8080 maps local port 9090 to pod port 8080. So curl localhost:9090 reaches the app running on port 8080 inside the pod.">
+      <p>3. What does this command allow you to do?</p>
+      <pre class="quiz-code">kubectl port-forward pod/myapp 9090:8080</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="yrq3" value="a"> Exposes pod port 9090 as a NodePort service on port 8080</label>
+        <label><input type="radio" name="yrq3" value="b"> Forwards all cluster traffic from port 9090 to port 8080</label>
+        <label><input type="radio" name="yrq3" value="c"> Opens a proxy between two pods on ports 9090 and 8080</label>
+        <label><input type="radio" name="yrq3" value="d"> Access the app at localhost:9090 on your machine, which forwards to pod port 8080</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('prb-q2')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('prb-q2')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="prb-q2-score"></div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <!-- QUIZ 3 -->
+  <h2>🧠 Quiz — Part 3: Write the Command</h2>
+
+  <div class="quiz" data-quiz="prb-q3">
+    <h3>Probes &amp; port-forward — Command Writing</h3>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="kubectl logs pod -c container-name fetches logs from a specific container. For init containers that failed, this reveals why they didn't complete successfully.">
+      <p>1. Pod is stuck in <code>Init:0/1</code>. How do you get logs from the init container named <code>setup</code>?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="pwq1" value="a"> kubectl logs myapp --init=setup</label>
+        <label><input type="radio" name="pwq1" value="b"> kubectl logs myapp -c setup</label>
+        <label><input type="radio" name="pwq1" value="c"> kubectl describe pod myapp --container=setup</label>
+        <label><input type="radio" name="pwq1" value="d"> kubectl get logs initcontainer/setup</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="kubectl port-forward svc/my-svc 5432:5432 forwards local port 5432 to service port 5432. Then psql -h localhost -p 5432 connects to the database through the tunnel.">
+      <p>2. You want to connect to a PostgreSQL Service <code>db-svc</code> on port 5432 from your local machine. Which command?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="pwq2" value="a"> kubectl expose svc/db-svc --local-port=5432</label>
+        <label><input type="radio" name="pwq2" value="b"> kubectl proxy svc/db-svc --port=5432</label>
+        <label><input type="radio" name="pwq2" value="c"> kubectl port-forward svc/db-svc 5432:5432</label>
+        <label><input type="radio" name="pwq2" value="d"> kubectl connect svc/db-svc --port=5432</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="a"
+         data-explanation="kubectl describe pod shows liveness/readiness probe config and importantly the Events section which shows 'Unhealthy' warnings when probes fail — revealing what path/port is being checked.">
+      <p>3. A pod keeps restarting. You suspect liveness probe misconfiguration. Which command shows probe config and failure events?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="pwq3" value="a"> kubectl describe pod myapp</label>
+        <label><input type="radio" name="pwq3" value="b"> kubectl get pod myapp --show-probes</label>
+        <label><input type="radio" name="pwq3" value="c"> kubectl logs myapp --probe-failures</label>
+        <label><input type="radio" name="pwq3" value="d"> kubectl get events --filter=liveness</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="kubectl replace --force -f pod.yaml deletes the existing pod and recreates it from the file. This is needed because most pod spec fields (like probes) are immutable on a running pod.">
+      <p>4. You edited a pod YAML to add probes but <code>kubectl apply</code> says field is immutable. How do you force replace it?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="pwq4" value="a"> kubectl apply -f pod.yaml --overwrite=true</label>
+        <label><input type="radio" name="pwq4" value="b"> kubectl patch pod myapp --probes=update</label>
+        <label><input type="radio" name="pwq4" value="c"> kubectl delete pod myapp && kubectl apply -f pod.yaml</label>
+        <label><input type="radio" name="pwq4" value="d"> kubectl replace --force -f pod.yaml</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('prb-q3')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('prb-q3')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="prb-q3-score"></div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>📖 Primary Source</h2>
+  <p>
+    <a href="https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/" target="_blank">
+      kubernetes.io — Liveness, Readiness &amp; Startup Probes
+    </a> &nbsp;|&nbsp;
+    <a href="https://kubernetes.io/docs/concepts/workloads/pods/init-containers/" target="_blank">
+      kubernetes.io — Init Containers
+    </a> &nbsp;|&nbsp;
+    <a href="https://kubernetes.io/docs/tasks/access-application-cluster/port-forward-access-application-cluster/" target="_blank">
+      kubernetes.io — port-forward
+    </a>
+  </p>
+
+  <div class="callout callout-tip">
+    <strong>💬 Ask your teacher!</strong>
+    Want examples on exec probes, grpc probes, or
+    multi-init-container patterns? Ask a follow-up!
+  </div>
+
+  <nav class="lesson-nav">
+    <a href="0012-troubleshooting-nodes.html">← Lesson 12: Node Troubleshooting</a>
+    <a href="0014-cni-logging-kubeconfig.html">Lesson 14: CNI, Logging &amp; kubeconfig →</a>
+  </nav>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,741 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 6 — Storage | CKA Course</title>
+  <link rel="stylesheet" href="../assets/style.css">
+  <script src="../assets/quiz.js" defer></script>
+</head>
+<body>
+<div class="page">
+
+  <!-- ── Header ── -->
+  <header class="lesson-header">
+    <div class="breadcrumb">
+      <a href="../index.html">⎈ CKA Course</a> › Storage
+    </div>
+    <h1>Storage — Volumes, PV, PVC &amp; StorageClasses</h1>
+    <div class="meta">
+      <span>📘 Lesson 6 of 10</span>
+      <span>⏱ ~40 min</span>
+      <span>🎯 Domain 4: Storage <span class="exam-weight">10%</span></span>
+    </div>
+  </header>
+
+  <div class="progress-bar"><div class="progress-bar-fill" style="width:60%"></div></div>
+
+  <div class="callout callout-info">
+    <strong>🎯 Lesson Goal</strong>
+    Understand how Kubernetes handles persistent data. You will learn Volumes,
+    PersistentVolumes, PersistentVolumeClaims, StorageClasses and mount patterns —
+    covering every storage scenario in the CKA exam.
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>1. The Problem — Containers Are Stateless</h2>
+
+  <p>
+    By default, container storage is <strong>ephemeral</strong> — when a container
+    dies, all its data is lost.
+  </p>
+
+  <pre><code>Container writes data to /data/file.txt
+Container crashes → restarts
+/data/file.txt is GONE ❌
+
+Solution: Mount a Volume → data persists outside the container ✅</code></pre>
+
+  <pre><code>┌─────────────────────────────────────┐
+│              Pod                    │
+│  ┌──────────┐    ┌───────────────┐  │
+│  │Container │───►│  Volume Mount │  │
+│  │          │    │  /data        │  │
+│  └──────────┘    └──────┬────────┘  │
+│                         │           │
+└─────────────────────────┼───────────┘
+                          │
+                   ┌──────▼────────┐
+                   │  Actual       │
+                   │  Storage      │
+                   │  (disk/NFS..) │
+                   └───────────────┘</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>2. Volume Types — Quick Overview</h2>
+
+  <table>
+    <thead><tr><th>Type</th><th>Lifespan</th><th>Use Case</th></tr></thead>
+    <tbody>
+      <tr><td><code>emptyDir</code></td><td>Pod lifetime</td><td>Temp scratch space, shared between containers</td></tr>
+      <tr><td><code>hostPath</code></td><td>Node lifetime</td><td>Access node files (logs, docker socket)</td></tr>
+      <tr><td><code>configMap</code></td><td>Pod lifetime</td><td>Mount ConfigMap as files</td></tr>
+      <tr><td><code>secret</code></td><td>Pod lifetime</td><td>Mount Secret as files</td></tr>
+      <tr><td><code>persistentVolumeClaim</code></td><td>Independent</td><td>Real persistent storage ✅</td></tr>
+      <tr><td><code>nfs</code></td><td>Independent</td><td>Shared NFS storage across pods</td></tr>
+    </tbody>
+  </table>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>3. emptyDir — Simplest Volume</h2>
+
+  <p>
+    Created when Pod starts, <strong>deleted when Pod dies</strong>.
+    Great for sharing data between containers in the same Pod.
+  </p>
+
+  <pre><code>apiVersion: v1
+kind: Pod
+metadata:
+  name: shared-data
+spec:
+  volumes:
+  - name: cache-vol          # 1️⃣ define volume
+    emptyDir: {}             # empty dir on node
+
+  containers:
+  - name: writer
+    image: busybox
+    command: ['sh','-c','echo "hello" > /data/msg.txt; sleep 3600']
+    volumeMounts:
+    - name: cache-vol        # 2️⃣ mount it
+      mountPath: /data       # inside this container
+
+  - name: reader
+    image: busybox
+    command: ['sh','-c','cat /data/msg.txt; sleep 3600']
+    volumeMounts:
+    - name: cache-vol        # same volume
+      mountPath: /data       # both containers share /data ✅</code></pre>
+
+  <div class="callout callout-tip">
+    <strong>💡 Two Steps Always</strong>
+    Storage in K8s always has two parts:
+    <strong>1) define the volume</strong> under <code>spec.volumes</code>
+    <strong>2) mount it</strong> under <code>spec.containers[].volumeMounts</code>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>4. hostPath — Access Node Filesystem</h2>
+
+  <p>Mounts a file or directory from the <strong>host node</strong> into the Pod.</p>
+
+  <pre><code>apiVersion: v1
+kind: Pod
+metadata:
+  name: node-logger
+spec:
+  volumes:
+  - name: node-logs
+    hostPath:
+      path: /var/log          # node's /var/log
+      type: Directory         # must exist on node
+
+  containers:
+  - name: log-reader
+    image: busybox
+    volumeMounts:
+    - name: node-logs
+      mountPath: /host-logs   # accessible here inside container</code></pre>
+
+  <table>
+    <thead><tr><th>hostPath type</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td><code>Directory</code></td><td>Must exist on node</td></tr>
+      <tr><td><code>DirectoryOrCreate</code></td><td>Create if not exists</td></tr>
+      <tr><td><code>File</code></td><td>Single file, must exist</td></tr>
+      <tr><td><code>FileOrCreate</code></td><td>Create file if not exists</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout callout-danger">
+    <strong>⚠️ hostPath Security Warning</strong>
+    hostPath gives Pods access to the node filesystem — a security risk in production.
+    Only use for DaemonSets (log agents, monitoring) that intentionally need node access.
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>5. The PV / PVC Pattern — Persistent Storage</h2>
+
+  <p>
+    For real persistent storage that survives Pod restarts,
+    Kubernetes uses a <strong>two-object pattern</strong>:
+  </p>
+
+  <pre><code>┌─────────────────────────────────────────────────────┐
+│                   ADMIN creates                     │
+│                                                     │
+│  PersistentVolume (PV)                              │
+│  = the actual storage (disk, NFS, cloud volume)     │
+│  = cluster-scoped (no namespace)                    │
+└───────────────────────┬─────────────────────────────┘
+                        │ binds to
+┌───────────────────────▼─────────────────────────────┐
+│                 DEVELOPER creates                   │
+│                                                     │
+│  PersistentVolumeClaim (PVC)                        │
+│  = a REQUEST for storage ("I need 5Gi")             │
+│  = namespace-scoped                                 │
+└───────────────────────┬─────────────────────────────┘
+                        │ mounted in
+┌───────────────────────▼─────────────────────────────┐
+│                      Pod                            │
+│  uses PVC as a volume                               │
+└─────────────────────────────────────────────────────┘</code></pre>
+
+  <div class="callout callout-tip">
+    <strong>💡 Analogy</strong>
+    PV = hotel room (actual physical room)
+    PVC = hotel booking (your reservation/claim)
+    Pod = guest staying in the room
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>6. PersistentVolume (PV) — The Storage</h2>
+
+  <pre><code># pv.yaml
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: pv-data              # cluster-scoped, no namespace
+spec:
+  capacity:
+    storage: 10Gi            # size of this PV
+  accessModes:
+  - ReadWriteOnce            # access mode (see table below)
+  persistentVolumeReclaimPolicy: Retain  # what happens after PVC deleted
+  storageClassName: manual   # links to StorageClass (or "" for static)
+  hostPath:                  # actual storage backend
+    path: /mnt/data          # on the node (for exam/lab use)
+    type: DirectoryOrCreate</code></pre>
+
+  <h3>Access Modes — Critical for Exam</h3>
+  <table>
+    <thead><tr><th>Mode</th><th>Short</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td><code>ReadWriteOnce</code></td><td>RWO</td><td>Read+write by ONE node at a time</td></tr>
+      <tr><td><code>ReadOnlyMany</code></td><td>ROX</td><td>Read-only by MANY nodes</td></tr>
+      <tr><td><code>ReadWriteMany</code></td><td>RWX</td><td>Read+write by MANY nodes</td></tr>
+      <tr><td><code>ReadWriteOncePod</code></td><td>RWOP</td><td>Read+write by ONE pod only (K8s 1.22+)</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Reclaim Policies</h3>
+  <table>
+    <thead><tr><th>Policy</th><th>What happens after PVC deleted</th></tr></thead>
+    <tbody>
+      <tr><td><code>Retain</code></td><td>PV stays, data preserved — admin must manually clean up</td></tr>
+      <tr><td><code>Delete</code></td><td>PV and underlying storage deleted automatically</td></tr>
+      <tr><td><code>Recycle</code></td><td>Basic scrub (deprecated)</td></tr>
+    </tbody>
+  </table>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>7. PersistentVolumeClaim (PVC) — The Request</h2>
+
+  <pre><code># pvc.yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pvc-data
+  namespace: default         # PVC is namespace-scoped!
+spec:
+  accessModes:
+  - ReadWriteOnce            # must match PV access mode
+  resources:
+    requests:
+      storage: 5Gi           # request 5Gi (PV must have >= 5Gi)
+  storageClassName: manual   # must match PV storageClassName</code></pre>
+
+  <pre><code>kubectl apply -f pv.yaml
+kubectl apply -f pvc.yaml
+
+# Check binding status
+kubectl get pv
+# NAME      CAPACITY  ACCESS MODES  RECLAIM POLICY  STATUS   CLAIM
+# pv-data   10Gi      RWO           Retain          Bound    default/pvc-data ✅
+
+kubectl get pvc
+# NAME       STATUS  VOLUME    CAPACITY  ACCESS MODES
+# pvc-data   Bound   pv-data   10Gi      RWO          ✅</code></pre>
+
+  <div class="callout callout-warn">
+    <strong>⚠️ PVC Binding Rules</strong>
+    PVC binds to a PV only when ALL of these match:
+    <ul style="margin-top:0.5rem">
+      <li>accessModes match</li>
+      <li>storageClassName match</li>
+      <li>PV capacity &gt;= PVC request</li>
+      <li>PV status is Available (not already Bound)</li>
+    </ul>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>8. Using PVC in a Pod</h2>
+
+  <pre><code># pod-with-pvc.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: db-pod
+spec:
+  volumes:
+  - name: db-storage
+    persistentVolumeClaim:
+      claimName: pvc-data    # reference PVC by name
+
+  containers:
+  - name: db
+    image: mysql:8.0
+    env:
+    - name: MYSQL_ROOT_PASSWORD
+      value: "secret"
+    volumeMounts:
+    - name: db-storage
+      mountPath: /var/lib/mysql   # MySQL data directory</code></pre>
+
+  <pre><code># Verify — check pod is running and volume mounted
+kubectl describe pod db-pod | grep -A5 Volumes
+# Volumes:
+#   db-storage:
+#     Type:       PersistentVolumeClaim
+#     ClaimName:  pvc-data
+#     ReadOnly:   false</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>9. StorageClass — Dynamic Provisioning</h2>
+
+  <p>
+    Static provisioning (manually creating PVs) is tedious at scale.
+    <strong>StorageClass</strong> enables <strong>dynamic provisioning</strong> —
+    PVs are created automatically when a PVC is submitted.
+  </p>
+
+  <pre><code>Static:
+  Admin creates PV manually → Developer creates PVC → binds
+
+Dynamic:
+  Admin creates StorageClass once
+  Developer creates PVC → K8s auto-creates PV → binds ✅</code></pre>
+
+  <pre><code># storageclass.yaml
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: fast-ssd
+provisioner: kubernetes.io/aws-ebs   # cloud provider provisioner
+parameters:
+  type: gp3                           # AWS EBS volume type
+  fsType: ext4
+reclaimPolicy: Delete                 # delete PV when PVC deleted
+volumeBindingMode: WaitForFirstConsumer # provision when Pod scheduled</code></pre>
+
+  <pre><code># PVC using StorageClass — no PV needed!
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: auto-pvc
+spec:
+  accessModes:
+  - ReadWriteOnce
+  storageClassName: fast-ssd    # reference StorageClass
+  resources:
+    requests:
+      storage: 20Gi
+# K8s automatically creates a 20Gi PV on AWS EBS ✅</code></pre>
+
+  <pre><code># Check default StorageClass
+kubectl get storageclass
+# NAME                PROVISIONER             DEFAULT
+# standard (default)  k8s.io/minikube-hostpath  ✅
+# fast-ssd            kubernetes.io/aws-ebs</code></pre>
+
+  <div class="callout callout-tip">
+    <strong>💡 Default StorageClass</strong>
+    If a PVC has no <code>storageClassName</code>, it uses the default StorageClass
+    automatically. In exam clusters, there's usually a default StorageClass — check with
+    <code>kubectl get storageclass</code> first!
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>10. ConfigMap &amp; Secret as Volumes</h2>
+
+  <p>Mount ConfigMaps and Secrets as files inside containers — cleaner than env vars for config files.</p>
+
+  <h3>ConfigMap as Volume</h3>
+  <pre><code># Create ConfigMap with a config file
+kubectl create configmap app-config \
+  --from-literal=config.yaml="host: localhost\nport: 8080"
+
+# Mount as volume
+spec:
+  volumes:
+  - name: config-vol
+    configMap:
+      name: app-config        # ConfigMap name
+
+  containers:
+  - name: app
+    image: myapp:1.0
+    volumeMounts:
+    - name: config-vol
+      mountPath: /etc/config  # config.yaml appears here as a file
+                              # /etc/config/config.yaml ✅</code></pre>
+
+  <h3>Secret as Volume</h3>
+  <pre><code># Create TLS secret
+kubectl create secret tls web-tls \
+  --cert=tls.crt \
+  --key=tls.key
+
+# Mount as volume
+spec:
+  volumes:
+  - name: tls-vol
+    secret:
+      secretName: web-tls     # Secret name
+
+  containers:
+  - name: web
+    image: nginx
+    volumeMounts:
+    - name: tls-vol
+      mountPath: /etc/tls     # tls.crt and tls.key appear here
+      readOnly: true          # always readOnly for secrets!</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>11. Exam-Style Full Workflow</h2>
+
+  <p>
+    <strong>Task:</strong> Create a PV of 1Gi with hostPath <code>/mnt/exam-data</code>,
+    a PVC requesting 500Mi, and a Pod that mounts it at <code>/app/data</code>.
+  </p>
+
+  <pre><code># Step 1 — Create PV
+cat &lt;&lt;EOF | kubectl apply -f -
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: exam-pv
+spec:
+  capacity:
+    storage: 1Gi
+  accessModes:
+  - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: manual
+  hostPath:
+    path: /mnt/exam-data
+    type: DirectoryOrCreate
+EOF
+
+# Step 2 — Create PVC
+cat &lt;&lt;EOF | kubectl apply -f -
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: exam-pvc
+  namespace: default
+spec:
+  accessModes:
+  - ReadWriteOnce
+  storageClassName: manual
+  resources:
+    requests:
+      storage: 500Mi
+EOF
+
+# Step 3 — Verify binding
+kubectl get pv exam-pv
+# STATUS: Bound ✅
+kubectl get pvc exam-pvc
+# STATUS: Bound ✅
+
+# Step 4 — Create Pod using PVC
+cat &lt;&lt;EOF | kubectl apply -f -
+apiVersion: v1
+kind: Pod
+metadata:
+  name: exam-pod
+spec:
+  volumes:
+  - name: data-vol
+    persistentVolumeClaim:
+      claimName: exam-pvc
+  containers:
+  - name: app
+    image: nginx
+    volumeMounts:
+    - name: data-vol
+      mountPath: /app/data
+EOF
+
+# Step 5 — Verify mount
+kubectl exec exam-pod -- df -h /app/data
+# Filesystem      Size  Used  Avail  Use%  Mounted on
+# /dev/sda1       1.0G  ...          ...   /app/data  ✅</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <!-- QUIZ 1 — Concepts -->
+  <h2>🧠 Quiz — Part 1: Concepts</h2>
+
+  <div class="quiz" data-quiz="stor-q1">
+    <h3>Storage — Concepts</h3>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="emptyDir is created when Pod starts and deleted when Pod dies. It's shared between all containers in the same Pod — perfect for inter-container data sharing.">
+      <p>1. Two containers in the same Pod need to share temporary files. The data doesn't need to survive a Pod restart. Which volume type?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="sq1" value="a"> hostPath</label>
+        <label><input type="radio" name="sq1" value="b"> emptyDir</label>
+        <label><input type="radio" name="sq1" value="c"> persistentVolumeClaim</label>
+        <label><input type="radio" name="sq1" value="d"> configMap</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="PVC is namespace-scoped — it must be in the same namespace as the Pod using it. PV is cluster-scoped (no namespace). This is a common exam trap!">
+      <p>2. A Pod in namespace <code>production</code> wants to use a PVC. Where must the PVC exist?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="sq2" value="a"> In the kube-system namespace</label>
+        <label><input type="radio" name="sq2" value="b"> It's cluster-scoped, namespace doesn't matter</label>
+        <label><input type="radio" name="sq2" value="c"> In the same namespace as the Pod — production</label>
+        <label><input type="radio" name="sq2" value="d"> In the default namespace only</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="PVC binds to PV only when: accessModes match, storageClassName matches, PV capacity >= PVC request, and PV is Available. All four must be satisfied.">
+      <p>3. You create a PVC but it stays in <code>Pending</code> state. What is the most likely cause?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="sq3" value="a"> The Pod using it hasn't started yet</label>
+        <label><input type="radio" name="sq3" value="b"> PVCs always start Pending — it takes 5 minutes</label>
+        <label><input type="radio" name="sq3" value="c"> The namespace doesn't have permission to use storage</label>
+        <label><input type="radio" name="sq3" value="d"> No matching PV exists (wrong accessMode, storageClass, or size)</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="a"
+         data-explanation="StorageClass enables dynamic provisioning — PVs are automatically created when a PVC requests storage. No need to manually pre-create PVs.">
+      <p>4. What is the main benefit of using a StorageClass?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="sq4" value="a"> PVs are automatically created when a PVC is submitted — no manual PV creation needed</label>
+        <label><input type="radio" name="sq4" value="b"> StorageClass encrypts all data at rest automatically</label>
+        <label><input type="radio" name="sq4" value="c"> Pods can use storage without creating a PVC</label>
+        <label><input type="radio" name="sq4" value="d"> StorageClass allows multiple pods to share the same PVC</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="ReadWriteMany (RWX) allows multiple nodes to mount the volume simultaneously for read and write. Required for shared storage across multiple pods on different nodes.">
+      <p>5. Multiple Pods running on different nodes need to read and write to the same volume simultaneously. Which access mode do you need?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="sq5" value="a"> ReadWriteOnce (RWO)</label>
+        <label><input type="radio" name="sq5" value="b"> ReadWriteMany (RWX)</label>
+        <label><input type="radio" name="sq5" value="c"> ReadOnlyMany (ROX)</label>
+        <label><input type="radio" name="sq5" value="d"> ReadWriteOncePod (RWOP)</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="Retain policy keeps the PV and its data after the PVC is deleted. The PV moves to Released state. Admin must manually reclaim it. Use when you want to preserve data.">
+      <p>6. A PVC is deleted. The PV has <code>reclaimPolicy: Retain</code>. What happens to the PV?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="sq6" value="a"> PV is deleted automatically with the PVC</label>
+        <label><input type="radio" name="sq6" value="b"> PV is immediately available for a new PVC to bind</label>
+        <label><input type="radio" name="sq6" value="c"> PV moves to Released state — data preserved, admin must manually reclaim</label>
+        <label><input type="radio" name="sq6" value="d"> PV is recycled and scrubbed for reuse automatically</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('stor-q1')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('stor-q1')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="stor-q1-score"></div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <!-- QUIZ 2 — Read the YAML -->
+  <h2>🧠 Quiz — Part 2: Read the YAML</h2>
+
+  <div class="quiz" data-quiz="stor-q2">
+    <h3>Storage — YAML Reading</h3>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="The Pod defines a volume 'data-vol' backed by PVC 'my-pvc', then mounts it at /app/storage inside the container. The container writes to /app/storage which persists via the PVC.">
+      <p>1. What storage does this Pod use and where is it mounted?</p>
+      <pre class="quiz-code">spec:
+  volumes:
+  - name: data-vol
+    persistentVolumeClaim:
+      claimName: my-pvc
+  containers:
+  - name: app
+    image: nginx
+    volumeMounts:
+    - name: data-vol
+      mountPath: /app/storage</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="srq1" value="a"> emptyDir mounted at /app/storage</label>
+        <label><input type="radio" name="srq1" value="b"> PVC named my-pvc mounted at /app/storage inside the container</label>
+        <label><input type="radio" name="srq1" value="c"> hostPath /app/storage from the node</label>
+        <label><input type="radio" name="srq1" value="d"> PV named data-vol mounted at /app/storage</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="This PVC will bind to a PV that has: accessMode RWO, storageClassName fast-ssd, and capacity >= 10Gi. All three must match for binding to succeed.">
+      <p>2. What PV will this PVC bind to?</p>
+      <pre class="quiz-code">spec:
+  accessModes:
+  - ReadWriteOnce
+  storageClassName: fast-ssd
+  resources:
+    requests:
+      storage: 10Gi</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="srq2" value="a"> Any PV with 10Gi capacity regardless of access mode</label>
+        <label><input type="radio" name="srq2" value="b"> Any PV with storageClassName fast-ssd regardless of size</label>
+        <label><input type="radio" name="srq2" value="c"> A PV with RWO access mode, fast-ssd storageClass, and at least 10Gi capacity</label>
+        <label><input type="radio" name="srq2" value="d"> A PV with RWX access mode and fast-ssd storageClass</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="Two volumes: emptyDir 'tmp-vol' at /tmp/cache for scratch space, and ConfigMap 'app-config' at /etc/config. The ConfigMap keys become files inside /etc/config.">
+      <p>3. How many volumes does this Pod mount and what are they?</p>
+      <pre class="quiz-code">spec:
+  volumes:
+  - name: tmp-vol
+    emptyDir: {}
+  - name: config-vol
+    configMap:
+      name: app-config
+  containers:
+  - name: app
+    image: myapp:1.0
+    volumeMounts:
+    - name: tmp-vol
+      mountPath: /tmp/cache
+    - name: config-vol
+      mountPath: /etc/config</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="srq3" value="a"> One volume — a PVC at /tmp/cache</label>
+        <label><input type="radio" name="srq3" value="b"> One volume — emptyDir at /etc/config</label>
+        <label><input type="radio" name="srq3" value="c"> Two volumes — both PVCs at /tmp/cache and /etc/config</label>
+        <label><input type="radio" name="srq3" value="d"> Two volumes — emptyDir at /tmp/cache and ConfigMap at /etc/config</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('stor-q2')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('stor-q2')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="stor-q2-score"></div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <!-- QUIZ 3 — Write the Command -->
+  <h2>🧠 Quiz — Part 3: Write the Command</h2>
+
+  <div class="quiz" data-quiz="stor-q3">
+    <h3>Storage — Command Writing</h3>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="kubectl get pv shows all PersistentVolumes cluster-wide with STATUS column showing Available/Bound/Released. kubectl get pvc shows claims per namespace.">
+      <p>1. You want to see all PersistentVolumes in the cluster and their binding status. Which command?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="swq1" value="a"> kubectl get pvc --all-namespaces</label>
+        <label><input type="radio" name="swq1" value="b"> kubectl get pv</label>
+        <label><input type="radio" name="swq1" value="c"> kubectl get storage --all</label>
+        <label><input type="radio" name="swq1" value="d"> kubectl describe storageclass</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="kubectl get pvc -n production lists all PVCs in the production namespace with their STATUS (Bound/Pending), VOLUME (which PV they bound to), and CAPACITY.">
+      <p>2. Check all PVCs in namespace <code>production</code> and their binding status. Which command?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="swq2" value="a"> kubectl get pv -n production</label>
+        <label><input type="radio" name="swq2" value="b"> kubectl get storage pvc -n production</label>
+        <label><input type="radio" name="swq2" value="c"> kubectl get pvc -n production</label>
+        <label><input type="radio" name="swq2" value="d"> kubectl describe pvc --namespace production --all</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="a"
+         data-explanation="kubectl describe pvc my-pvc shows detailed info including Events — why it's Pending (no matching PV), which PV it's bound to, capacity, access modes, and StorageClass.">
+      <p>3. PVC <code>my-pvc</code> is stuck in Pending. Which command gives the most diagnostic info?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="swq3" value="a"> kubectl describe pvc my-pvc</label>
+        <label><input type="radio" name="swq3" value="b"> kubectl logs pvc/my-pvc</label>
+        <label><input type="radio" name="swq3" value="c"> kubectl get pvc my-pvc -o wide</label>
+        <label><input type="radio" name="swq3" value="d"> kubectl get events --type=pvc</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="kubectl get storageclass (or sc) lists all StorageClasses. The DEFAULT column shows which one is used when no storageClassName is specified in the PVC.">
+      <p>4. Check which StorageClass is set as default in the cluster. Which command?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="swq4" value="a"> kubectl get pv --show-storageclass</label>
+        <label><input type="radio" name="swq4" value="b"> kubectl describe cluster --storage</label>
+        <label><input type="radio" name="swq4" value="c"> kubectl get pvc --default-storageclass</label>
+        <label><input type="radio" name="swq4" value="d"> kubectl get storageclass</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="kubectl exec with df -h shows disk usage of mounted filesystems inside the container. The mountPath /app/data should appear as a separate filesystem if the volume is mounted correctly.">
+      <p>5. Verify a volume is correctly mounted inside a running Pod at <code>/app/data</code>. Which command?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="swq5" value="a"> kubectl get pod my-pod -o yaml | grep mountPath</label>
+        <label><input type="radio" name="swq5" value="b"> kubectl exec my-pod -- df -h /app/data</label>
+        <label><input type="radio" name="swq5" value="c"> kubectl describe pvc --pod=my-pod</label>
+        <label><input type="radio" name="swq5" value="d"> kubectl logs my-pod --volumes</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('stor-q3')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('stor-q3')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="stor-q3-score"></div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>📖 Primary Source</h2>
+  <p>
+    <a href="https://kubernetes.io/docs/concepts/storage/persistent-volumes/" target="_blank">
+      kubernetes.io — Persistent Volumes
+    </a>
+    &nbsp;|&nbsp;
+    <a href="https://kubernetes.io/docs/concepts/storage/storage-classes/" target="_blank">
+      kubernetes.io — Storage Classes
+    </a>
+  </p>
+
+  <div class="callout callout-tip">
+    <strong>💬 Ask your teacher!</strong>
+    Want deeper examples on StatefulSet storage, volume snapshots,
+    or troubleshooting PVC stuck in Pending? Ask a follow-up!
+  </div>
+
+  <!-- Nav -->
+  <nav class="lesson-nav">
+    <a href="0005-rbac.html">← Lesson 5: RBAC</a>
+    <a href="0007-etcd-backup-restore.html">Lesson 7: etcd Backup &amp; Restore →</a>
+  </nav>
+
+</div>
+</body>
+</html>

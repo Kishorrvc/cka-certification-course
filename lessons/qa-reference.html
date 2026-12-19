@@ -1,348 +1,1174 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Q&amp;A Reference | AI Engineer Course</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Q&A Quick Reference | CKA Course</title>
   <link rel="stylesheet" href="../assets/style.css">
   <style>
-    .qa-section { margin: 2rem 0; }
-    .qa-item { border: 1px solid var(--border); border-radius: 8px; margin: .6rem 0; overflow: hidden; }
-    .qa-q { padding: .8rem 1.1rem; cursor: pointer; display: flex; justify-content: space-between;
-            align-items: center; font-weight: 600; font-size: .95rem; background: white;
-            user-select: none; }
-    .qa-q:hover { background: var(--accent-light); }
-    .qa-q.open { background: var(--accent); color: white; }
-    .toggle { font-size: 1.2rem; font-weight: 300; flex-shrink: 0; margin-left: 1rem; }
-    .qa-a { display: none; padding: .9rem 1.1rem 1rem; font-size: .9rem;
-            border-top: 1px solid var(--border); line-height: 1.65; }
+    /* ── Q&A specific styles ── */
+    .qa-toc {
+      background: white;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.2rem 1.5rem;
+      margin-bottom: 2rem;
+      columns: 2;
+      column-gap: 2rem;
+    }
+    .qa-toc a {
+      display: block;
+      font-size: 0.85rem;
+      padding: 0.2rem 0;
+      text-decoration: none;
+      color: var(--accent);
+    }
+    .qa-toc a:hover { text-decoration: underline; }
+
+    .qa-section {
+      margin-bottom: 3rem;
+    }
+
+    .qa-section h2 {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .qa-item {
+      background: white;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-bottom: 1rem;
+      overflow: hidden;
+    }
+
+    .qa-q {
+      background: var(--accent-light);
+      border-left: 4px solid var(--accent);
+      padding: 0.8rem 1.2rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 1rem;
+      user-select: none;
+    }
+
+    .qa-q:hover { background: #dbeafe; }
+
+    .qa-q .toggle {
+      font-size: 1.2rem;
+      color: var(--accent);
+      flex-shrink: 0;
+      transition: transform 0.2s;
+    }
+
+    .qa-a {
+      padding: 1rem 1.2rem;
+      border-top: 1px solid var(--border);
+      font-size: 0.95rem;
+      line-height: 1.7;
+      display: none;
+    }
+
     .qa-a.open { display: block; }
-    .qa-a pre { margin: .5rem 0; font-size: .82rem; }
-    .lesson-tag { font-size: .72rem; background: var(--accent-light); color: var(--accent);
-                  padding: .15em .6em; border-radius: 3px; margin-right: .5rem; font-weight: 700; }
-    .qa-q.open .lesson-tag { background: rgba(255,255,255,.25); color: white; }
-    h2 { margin-top: 2.5rem; }
+    .qa-q.open .toggle { transform: rotate(45deg); }
+
+    .qa-a pre {
+      font-size: 0.8rem;
+      margin: 0.5rem 0 0.8rem;
+    }
+
+    .qa-a code {
+      font-size: 0.82em;
+    }
+
+    .lesson-tag {
+      display: inline-block;
+      font-size: 0.7rem;
+      font-weight: 700;
+      background: var(--accent);
+      color: white;
+      padding: 0.15em 0.6em;
+      border-radius: 999px;
+      margin-right: 0.5rem;
+      vertical-align: middle;
+      flex-shrink: 0;
+    }
+
+    @media (max-width: 600px) {
+      .qa-toc { columns: 1; }
+    }
   </style>
 </head>
-<body><div class="page">
+<body>
+<div class="page">
 
   <header class="lesson-header">
-    <div class="breadcrumb"><a href="../index.html">⚡ AI Engineer Course</a></div>
-    <h1>❓ Q&amp;A Quick Reference</h1>
-    <div class="meta"><span>All concepts from all 8 lessons — click to expand</span></div>
+    <div class="breadcrumb">
+      <a href="../index.html">⎈ CKA Course</a> › Quick Reference
+    </div>
+    <h1>Q&amp;A Quick Reference</h1>
+    <div class="meta">
+      <span>❓ All lessons</span>
+      <span>🔄 Updated as you learn</span>
+      <span>⚡ Click any question to expand</span>
+    </div>
   </header>
 
-  <!-- ── FOUNDATIONS ── -->
-  <h2>🧠 LLM &amp; AI Foundations</h2>
-  <div class="qa-section">
+  <div class="callout callout-info">
+    <strong>📌 How to use this page</strong>
+    Every doubt you raised during the course is captured here — crisp and scannable.
+    Click any question to expand the answer. Use Cmd+F / Ctrl+F to search by keyword.
+  </div>
+
+  <!-- ── TOC ── -->
+  <h2>Topics</h2>
+  <div class="qa-toc">
+    <a href="#mac-display">🖥 Mac Extended Display</a>
+    <a href="#git">🔀 Git User Config</a>
+    <a href="#k8s-general">⎈ Kubernetes General</a>
+    <a href="#kubectl">⌨️ kubectl Commands</a>
+    <a href="#networking">🌐 Networking Concepts</a>
+    <a href="#storage">💾 Storage</a>
+    <a href="#scheduling">📅 Scheduling</a>
+    <a href="#probes">🟢 Probes &amp; Init Containers</a>
+    <a href="#linux-tools">🔧 Linux / Tools</a>
+    <a href="#security">🔐 Security / TLS</a>
+    <a href="#misc">⚙️ Misc / Commands</a>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <div class="qa-section" id="mac-display">
+  <h2>🖥 Mac Extended Display</h2>
 
     <div class="qa-item">
       <div class="qa-q" onclick="toggle(this)">
-        <span><span class="lesson-tag">L1</span> What is hallucination and why does it happen?</span>
+        <span>Why is my Mac extended display showing blank screens or mirroring?</span>
         <span class="toggle">+</span>
       </div>
       <div class="qa-a">
-        An LLM generates text by predicting the next most likely token. When asked for specific internal data (e.g. "who owns namespace X?") that wasn't in its training data, it generates a <strong>plausible-sounding but fabricated answer</strong>. Fix: always provide the data via a tool call and add explicit "NEVER answer from memory" rules.
-      </div>
-    </div>
-
-    <div class="qa-item">
-      <div class="qa-q" onclick="toggle(this)">
-        <span><span class="lesson-tag">L1</span> What temperature should I use for structured extraction vs creative tasks?</span>
-        <span class="toggle">+</span>
-      </div>
-      <div class="qa-a">
-        <strong>0.0</strong> for structured extraction, classification, JSON output — deterministic.<br>
-        <strong>0.2–0.5</strong> for analysis and summaries — slightly varied but reliable.<br>
-        <strong>0.7–1.0</strong> for creative writing, brainstorming — intentionally varied.<br>
-        Rule: agent nodes doing structured work → always use 0 or near-0.
-      </div>
-    </div>
-
-    <div class="qa-item">
-      <div class="qa-q" onclick="toggle(this)">
-        <span><span class="lesson-tag">L1</span> How many tokens is a typical Kubernetes log file?</span>
-        <span class="toggle">+</span>
-      </div>
-      <div class="qa-a">
-        ~4 characters per token. A 500-line log file (~5 chars/line avg) ≈ <strong>600–700 tokens</strong>. A full 2,000-line log ≈ 2,500 tokens. Always truncate before passing to LLM nodes.
+        Usually a <strong>Mirror Displays</strong> misconfiguration.
+        Go to <strong>System Settings → Displays → uncheck Mirror Displays</strong>.
+        Arrange the two display rectangles to match physical layout.
+        If persists — re-seat cable, reset NVRAM (Option+Cmd+P+R on boot), or reset SMC.
       </div>
     </div>
 
   </div>
 
-  <!-- ── AGENTS ── -->
-  <h2>🤖 Agentic Concepts</h2>
-  <div class="qa-section">
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <div class="qa-section" id="git">
+  <h2>🔀 Git User Config</h2>
 
     <div class="qa-item">
       <div class="qa-q" onclick="toggle(this)">
-        <span><span class="lesson-tag">L2</span> What are the three node types and when do I use each?</span>
+        <span>How do I check the git user set in a repo?</span>
         <span class="toggle">+</span>
       </div>
       <div class="qa-a">
-        <strong>ACTION node</strong> — runs code (API calls, data transforms). No LLM.<br>
-        <strong>LLM node</strong> — calls the LLM. Reads state, sends prompt, writes response back to state.<br>
-        <strong>ROUTER node</strong> — reads state and decides which path to take. No LLM, no API calls — pure branching logic.
+        <pre><code>git config user.name
+git config user.email
+git config --list --show-origin --show-scope | grep user</code></pre>
+        Local config wins over global. Use <code>--local</code> or <code>--global</code> flags to scope.
       </div>
     </div>
 
     <div class="qa-item">
       <div class="qa-q" onclick="toggle(this)">
-        <span><span class="lesson-tag">L2</span> Why did my fan-out return only 1 result instead of 5?</span>
+        <span>How do I use personal GitHub and official git on the same machine?</span>
         <span class="toggle">+</span>
       </div>
       <div class="qa-a">
-        The reducer merges parallel branches by picking one result, not appending all. Fix: use a <strong>sequential loop inside a single node</strong>, or implement an explicit array-append reducer:
-        <pre><code>// Sequential loop (safe)
-for (const issue of issues) {
-  const result = await analyzeIssue(ctx, issue);
-  ctx.state.classifications.push(result);
-}</code></pre>
-      </div>
-    </div>
+        Use <code>includeIf</code> in <code>~/.gitconfig</code>:
+        <pre><code>[user]
+    email = work@company.com   # default = official
 
-  </div>
-
-  <!-- ── PIPELINES ── -->
-  <h2>🏗️ Graph Pipelines &amp; WASM</h2>
-  <div class="qa-section">
-
-    <div class="qa-item">
-      <div class="qa-q" onclick="toggle(this)">
-        <span><span class="lesson-tag">L3</span> My agent crashes with 'module not found' for js-yaml after WASM compile. Fix?</span>
-        <span class="toggle">+</span>
-      </div>
-      <div class="qa-a">
-        WASM cannot use native Node modules. Provide a shim and alias it in esbuild:
-        <pre><code>// esbuild flag:
---alias:js-yaml=./build/js-yaml-shim.js</code></pre>
-        The shim is a pure-JS replacement that esbuild can bundle into the WASM artifact.
+[includeIf "hasconfig:remote.*.url:*github.com*"]
+    path = ~/.gitconfig-personal</code></pre>
+        Requires Git 2.36+. Pattern <code>*github.com*</code> — no trailing <code>/**</code>!
+        Indentation must be spaces (tabs also fine), no leading spaces before <code>[user]</code>.
       </div>
     </div>
 
     <div class="qa-item">
       <div class="qa-q" onclick="toggle(this)">
-        <span><span class="lesson-tag">L3</span> What is the WASM_BUILD stamp and why does it matter?</span>
+        <span>includeIf is not triggering — still showing office email</span>
         <span class="toggle">+</span>
       </div>
       <div class="qa-a">
-        A string in <code>types.ts</code> stamped with the git SHA + timestamp before every compile. Every node logs it on startup. In production, you can see exactly which code version is running — not just a node name. Without it, debugging is guesswork.
-        <pre><code>export const WASM_BUILD = "a4f7c2b 2026-10-19 14:32:11 +0530";</code></pre>
-      </div>
-    </div>
-
-    <div class="qa-item">
-      <div class="qa-q" onclick="toggle(this)">
-        <span><span class="lesson-tag">L3</span> What does getAgentConfig&lt;T&gt;() give me over hardcoded constants?</span>
-        <span class="toggle">+</span>
-      </div>
-      <div class="qa-a">
-        Config values can be changed at runtime <strong>without recompiling and redeploying WASM</strong>. Update the config in the platform, next agent run picks it up. Hardcoded constants require a full build → compile → tag → deploy cycle.
+        Check in order:
+        <ol>
+          <li><code>git --version</code> — needs 2.36+</li>
+          <li><code>git remote -v</code> — remote must be set for <code>hasconfig</code> to trigger</li>
+          <li><code>cat ~/.gitconfig-personal</code> — no leading spaces before <code>[user]</code></li>
+          <li><code>[includeIf]</code> must come <strong>after</strong> the default <code>[user]</code> block</li>
+          <li>Local <code>.git/config</code> overrides global — check with <code>cat .git/config</code></li>
+        </ol>
       </div>
     </div>
 
   </div>
 
-  <!-- ── PROMPTS ── -->
-  <h2>✍️ Prompt Engineering</h2>
-  <div class="qa-section">
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <div class="qa-section" id="k8s-general">
+  <h2>⎈ Kubernetes General</h2>
 
     <div class="qa-item">
       <div class="qa-q" onclick="toggle(this)">
-        <span><span class="lesson-tag">L4</span> LLM carries cluster from query 1 into query 2. How to fix?</span>
+        <span><span class="lesson-tag">L1</span> How to remember apiVersion values?</span>
         <span class="toggle">+</span>
       </div>
       <div class="qa-a">
-        Two fixes — both needed:<br>
-        <strong>Code:</strong> Reset state between queries — wipe issueContext after delegation completes.<br>
-        <strong>Prompt:</strong> Add rule: <em>"Each query is fully independent — do not carry forward any context from previous queries."</em>
+        <strong>Rule:</strong> apiGroups in RBAC = group part of apiVersion.
+        <pre><code>v1          → core: Pod, Service, Secret, ConfigMap, PV, PVC
+apps/v1     → Deployment, ReplicaSet, StatefulSet, DaemonSet
+batch/v1    → Job, CronJob
+networking.k8s.io/v1 → Ingress, NetworkPolicy
+rbac.authorization.k8s.io/v1 → Role, ClusterRole, RoleBinding
+storage.k8s.io/v1   → StorageClass</code></pre>
+        Forget? Run: <code>kubectl api-resources | grep &lt;kind&gt;</code>
       </div>
     </div>
 
     <div class="qa-item">
       <div class="qa-q" onclick="toggle(this)">
-        <span><span class="lesson-tag">L4</span> JSON.parse() fails because LLM returned ```json{...}```. Fix?</span>
+        <span><span class="lesson-tag">L1</span> What is the difference between a Cluster and a Node?</span>
         <span class="toggle">+</span>
       </div>
       <div class="qa-a">
-        Strip markdown fences before parsing:
-        <pre><code>const clean = result.content
-  .replace(/```json\n?/g, '')
-  .replace(/```/g, '')
-  .trim();
-const parsed = JSON.parse(clean);</code></pre>
+        <strong>Cluster</strong> = entire Kubernetes system (all nodes together).<br>
+        <strong>Node</strong> = one individual machine inside the cluster.<br><br>
+        Control plane node = brain (apiserver, etcd, scheduler, controller).<br>
+        Worker node = runs your app Pods (kubelet, kube-proxy, container runtime).
       </div>
     </div>
 
     <div class="qa-item">
       <div class="qa-q" onclick="toggle(this)">
-        <span><span class="lesson-tag">L4</span> Verbose 400-word prompt keeps failing. What to try first?</span>
+        <span><span class="lesson-tag">L3</span> What is maxSurge in a Deployment?</span>
         <span class="toggle">+</span>
       </div>
       <div class="qa-a">
-        <strong>Reduce the prompt to core rules only.</strong> Verbose prompts eat context, introduce contradictions, and confuse the model. A 40-word focused prompt often outperforms a 400-word one for structured tasks. Cut every word that doesn't directly change the output.
-      </div>
-    </div>
-
-  </div>
-
-  <!-- ── MULTI-AGENT ── -->
-  <h2>🤝 Multi-Agent Orchestration</h2>
-  <div class="qa-section">
-
-    <div class="qa-item">
-      <div class="qa-q" onclick="toggle(this)">
-        <span><span class="lesson-tag">L5</span> Sub-agent invocation returns HTTP 400. Why?</span>
-        <span class="toggle">+</span>
-      </div>
-      <div class="qa-a">
-        Inline sub-agent invocation inside an ACTION node is not supported on some platforms. Use <code>addSubagentNode()</code> in extension.ts instead — this is the platform-safe pattern:
-        <pre><code>graph.addSubagentNode({
-  name: "analyzeCluster",
-  agentRef: "bundled/kubernetes-agent",
-  messageBuilder: (state) => `Analyse ${state.namespace} on ${state.cluster}`
-});</code></pre>
+        Max extra pods allowed <strong>above desired count</strong> during a rolling update.<br>
+        <code>replicas:3, maxSurge:1</code> → max 4 pods at any time during update.<br>
+        Can be a number or percentage (<code>25%</code>).<br>
+        <code>maxSurge:0 AND maxUnavailable:0</code> = ❌ invalid — update can never proceed.
       </div>
     </div>
 
     <div class="qa-item">
       <div class="qa-q" onclick="toggle(this)">
-        <span><span class="lesson-tag">L5</span> graph.yaml has agentName but sub-agent is not found. Why?</span>
+        <span><span class="lesson-tag">L2</span> What is the difference between set-context and use-context?</span>
         <span class="toggle">+</span>
       </div>
       <div class="qa-a">
-        The platform requires <code>agentRef</code>, not <code>agentName</code>. Check your <code>generate-graph.ts</code> output — it must emit <code>agentRef</code>. If it emits <code>agentName</code>, patch the generator.
+        <code>use-context</code> = switch to a different context (different cluster).<br>
+        <code>set-context --current</code> = modify a property of current context (e.g. namespace).<br>
+        <pre><code>kubectl config use-context cluster2           # switch cluster
+kubectl config set-context --current --namespace=dev  # change ns only</code></pre>
       </div>
     </div>
 
     <div class="qa-item">
       <div class="qa-q" onclick="toggle(this)">
-        <span><span class="lesson-tag">L5</span> I'm passing https://my-cluster.com as cluster host — sub-agent fails. Why?</span>
+        <span><span class="lesson-tag">L3</span> What is Kafka?</span>
         <span class="toggle">+</span>
       </div>
       <div class="qa-a">
-        The Kubernetes sub-agent expects a <strong>BTP destination name</strong>, not a URL. Remove the <code>https://</code> prefix — pass just the destination name: <code>my-cluster</code>.
+        Distributed event streaming platform — a high-speed durable message highway between services.<br>
+        <strong>Producer</strong> → writes to <strong>Topic</strong> (partitioned) → <strong>Consumer Group</strong> reads.<br>
+        Unlike queues — messages are <strong>retained</strong> and replayable.<br>
+        Runs as <strong>StatefulSet</strong> in Kubernetes (needs stable pod names + persistent storage).
       </div>
     </div>
 
   </div>
 
-  <!-- ── TESTING ── -->
-  <h2>🧪 Testing</h2>
-  <div class="qa-section">
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <div class="qa-section" id="kubectl">
+  <h2>⌨️ kubectl Commands</h2>
 
     <div class="qa-item">
       <div class="qa-q" onclick="toggle(this)">
-        <span><span class="lesson-tag">L6</span> What is MockPlatform and what does it replace?</span>
+        <span><span class="lesson-tag">L2</span> kubectl create pod vs kubectl run — what's the difference?</span>
         <span class="toggle">+</span>
       </div>
       <div class="qa-a">
-        A test harness that replaces: live LLM API calls, live Kubernetes/GitHub/Prometheus tool calls, and the real platform context. You inject controlled mock responses and pre-populated state. Result: fast, deterministic, offline node tests.
+        <code>kubectl create pod</code> does <strong>NOT exist</strong>. ❌<br>
+        Use <code>kubectl run</code> to create a Pod imperatively:
+        <pre><code>kubectl run webapp --image=nginx:1.21 --port=80 \
+  --labels="tier=frontend" -n dev \
+  --dry-run=client -o yaml</code></pre>
+        <code>kubectl create</code> works for: deployment, service, configmap, secret, namespace, role, etc.
       </div>
     </div>
 
     <div class="qa-item">
       <div class="qa-q" onclick="toggle(this)">
-        <span><span class="lesson-tag">L6</span> Where should I test that all fan-out items converge correctly?</span>
+        <span><span class="lesson-tag">L2</span> Wrong flags: -p for port, -l for labels in kubectl run</span>
         <span class="toggle">+</span>
       </div>
       <div class="qa-a">
-        <code>fanout.test.ts</code> — a dedicated test file for convergence. The key assertion: <code>expect(state.classifications).toHaveLength(5)</code> not <code>toHaveLength(1)</code>. Write this test <em>before</em> writing the fan-out code.
+        <table>
+          <thead><tr><th>What you want</th><th>Correct flag</th></tr></thead>
+          <tbody>
+            <tr><td>Port</td><td><code>--port=80</code> (no <code>-p</code> shorthand!)</td></tr>
+            <tr><td>Labels</td><td><code>--labels="tier=frontend"</code> (no <code>-l</code> in run!)</td></tr>
+            <tr><td>Namespace</td><td><code>-n dev</code> ✅</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L2</span> What does kubectl set do?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        Updates specific fields of live resources without editing YAML.<br>
+        Subcommands: <code>image</code>, <code>env</code>, <code>resources</code>, <code>serviceaccount</code>, <code>selector</code>, <code>subject</code>.<br>
+        All trigger a rolling update (except <code>subject</code>).<br>
+        <pre><code>kubectl set image deployment/web web=nginx:1.25
+kubectl set env deployment/web ENV=production
+kubectl set resources deployment/web --requests=cpu=100m</code></pre>
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L2</span> In "web=nginx:1.25" what is "web"?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        <code>web</code> is the <strong>container name</strong> inside the Pod spec — NOT the Deployment name.<br>
+        <pre><code>kubectl set image deployment/frontend  app-container=nginx:1.25
+                          ↑                  ↑
+                   Deployment name     Container name</code></pre>
+        Find container name: <code>kubectl describe deployment web | grep -A2 Containers</code>
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L5</span> What does --as=system:serviceaccount:staging:ci-bot mean?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        Impersonates a ServiceAccount for <code>kubectl auth can-i</code> checks.<br>
+        Format: <code>system:serviceaccount:&lt;namespace&gt;:&lt;sa-name&gt;</code>
+        <pre><code>kubectl auth can-i delete pods \
+  --as=system:serviceaccount:staging:ci-bot</code></pre>
+        For human users just use: <code>--as=john</code>
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L5</span> What are apiGroups and resources in RBAC YAML?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        <strong>apiGroups</strong> = which API family the resource belongs to (matches apiVersion group).<br>
+        <strong>resources</strong> = the actual K8s object type.<br>
+        <pre><code>apiGroups: [""]      → pods, services, secrets (core)
+apiGroups: ["apps"]  → deployments, replicasets
+apiGroups: ["batch"] → jobs, cronjobs
+resources: ["pods/log"]   # sub-resource
+resources: ["pods/exec"]  # sub-resource</code></pre>
+        Unsure? <code>kubectl api-resources | grep deployment</code> → shows apiVersion → extract group.
       </div>
     </div>
 
   </div>
 
-  <!-- ── AIOPS ── -->
-  <h2>⚙️ AIOps Patterns</h2>
-  <div class="qa-section">
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <div class="qa-section" id="networking">
+  <h2>🌐 Networking Concepts</h2>
 
     <div class="qa-item">
       <div class="qa-q" onclick="toggle(this)">
-        <span><span class="lesson-tag">L7</span> K8s listPods only returns 50 pods. Why?</span>
+        <span><span class="lesson-tag">L4</span> What is a Reverse Proxy, Load Balancer, and API Gateway?</span>
         <span class="toggle">+</span>
       </div>
       <div class="qa-a">
-        The default Kubernetes API page size is 50. Set <code>limit: 500</code> explicitly:
-        <pre><code>const pods = await ctx.tools.kubernetes.listPods({ namespace, limit: 500 });</code></pre>
+        <strong>Reverse Proxy</strong> = hides backend, single entry point, SSL termination.<br>
+        <strong>Load Balancer</strong> = spreads traffic across multiple identical servers.<br>
+        <strong>API Gateway</strong> = smart LB + auth + rate limiting + routing + logging.<br><br>
+        AWS ALB = Load Balancer + path/host routing (Layer 7).<br>
+        API Gateway = ALB + auth + rate limiting + transformation.
       </div>
     </div>
 
     <div class="qa-item">
       <div class="qa-q" onclick="toggle(this)">
-        <span><span class="lesson-tag">L7</span> What Prometheus offset should I use for a 60-day-old issue?</span>
+        <span><span class="lesson-tag">L4</span> Does AWS ELB support path routing?</span>
         <span class="toggle">+</span>
       </div>
       <div class="qa-a">
-        <code>min(issueAge, 2d)</code> → use <strong>2 days</strong>. You want to know if the service is still active <em>now</em>, not 60 days ago. Use <code>MAX_PROMETHEUS_OFFSET_DAYS</code> as a configurable cap.
+        Yes — but only <strong>ALB</strong> (Application Load Balancer, Layer 7).<br>
+        CLB (Classic) = no path routing.<br>
+        NLB (Network) = no path routing (Layer 4 TCP only).
       </div>
     </div>
 
     <div class="qa-item">
       <div class="qa-q" onclick="toggle(this)">
-        <span><span class="lesson-tag">L7</span> What is the strongest signal to close a stale issue?</span>
+        <span><span class="lesson-tag">L4</span> What is Ingress? Is nginx the only Ingress Controller?</span>
         <span class="toggle">+</span>
       </div>
       <div class="qa-a">
-        <strong>Namespace no longer exists</strong> in Kubernetes — the service was deleted. This is a definitive close signal. Pod CrashLoopBackOff is the strongest keep-open signal. Issue age alone is a weak signal.
+        Ingress = HTTP router inside K8s — routes external traffic by host/path to Services.<br>
+        Needs an <strong>Ingress Controller</strong> to work (the actual nginx/traefik/kong process).<br>
+        Popular controllers: nginx (CKA default), Traefik, Kong, HAProxy, AWS ALB, GCE, Contour.<br>
+        Core Ingress YAML is the same — only <code>annotations</code> differ per controller.
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L4</span> What is ingressClassName?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        Tells K8s which Ingress Controller handles this Ingress rule.<br>
+        Created automatically when you install a controller.<br>
+        <pre><code>spec:
+  ingressClassName: nginx   # nginx controller handles this</code></pre>
+        Check available: <code>kubectl get ingressclass</code><br>
+        If only one default IngressClass exists, field can be omitted.
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L4</span> NetworkPolicy: AND vs OR with namespaceSelector + podSelector?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        <strong>Same <code>-</code> block = AND</strong> (both must match):
+        <pre><code>- from:
+  - namespaceSelector:
+      matchLabels: {purpose: monitoring}
+    podSelector:              # no dash = same item = AND
+      matchLabels: {app: prometheus}</code></pre>
+        <strong>Separate <code>-</code> blocks = OR</strong> (either matches):
+        <pre><code>- from:
+  - namespaceSelector:        # dash = separate = OR
+      matchLabels: {purpose: monitoring}
+  - podSelector:              # dash = separate = OR
+      matchLabels: {app: prometheus}</code></pre>
+        One misplaced dash = completely different security behaviour!
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L4</span> What is /etc/resolv.conf?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        Tells the system which DNS server to query and what suffixes to append.<br>
+        Inside a K8s Pod:
+        <pre><code>nameserver 10.96.0.10          # CoreDNS IP
+search default.svc.cluster.local svc.cluster.local cluster.local</code></pre>
+        The <code>search</code> line auto-expands short names:
+        <code>web-svc</code> → <code>web-svc.default.svc.cluster.local</code>
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L4</span> What is nslookup?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        DNS lookup tool — "what IP does this hostname resolve to?"<br>
+        <pre><code>nslookup web-svc.default.svc.cluster.local
+# Server: 10.96.0.10  ← CoreDNS
+# Address: 10.96.45.123  ← Service ClusterIP</code></pre>
+        NXDOMAIN = name doesn't exist.<br>
+        Timeout = CoreDNS is down.
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L4</span> What is nginx? What is busybox? What is alpine?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        <strong>nginx</strong> = high-performance web server / reverse proxy / Ingress controller (~25MB). Used as "hello world" container in K8s.<br><br>
+        <strong>busybox</strong> = 300+ Linux commands in 1MB. Perfect one-off debug pod for DNS/HTTP tests.<br><br>
+        <strong>alpine</strong> = minimal Linux distro, ~5MB, has <code>apk</code> package manager. Use when busybox isn't enough but you don't need full Ubuntu.
+        <pre><code>Quick test  → busybox
+Need curl/dig → alpine + apk add curl
+Deep network  → nicolaka/netshoot</code></pre>
       </div>
     </div>
 
   </div>
 
-  <!-- ── INFRA ── -->
-  <h2>📦 Infrastructure &amp; Deployment</h2>
-  <div class="qa-section">
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <div class="qa-section" id="storage">
+  <h2>💾 Storage</h2>
 
     <div class="qa-item">
       <div class="qa-q" onclick="toggle(this)">
-        <span><span class="lesson-tag">L8</span> How do I release a new agent version to production?</span>
+        <span><span class="lesson-tag">L6</span> volumeMounts — always inside containers?</span>
         <span class="toggle">+</span>
       </div>
       <div class="qa-a">
-        1. Build + test locally: <code>npm run build && npm test</code><br>
-        2. Tag the release: <code>git tag v0.1.4 && git push origin v0.1.4</code><br>
-        3. Bump ref in platform config repo: <code>ref: "v0.1.4"</code><br>
-        4. Platform pulls new WASM automatically.
+        Yes — always. Two-step rule:
+        <pre><code>spec:
+  volumes:           # Pod level — DEFINE storage
+  - name: data-vol
+    emptyDir: {}
+
+  containers:
+  - name: app
+    volumeMounts:    # Container level — ACCESS storage
+    - name: data-vol
+      mountPath: /data</code></pre>
+        volumes without volumeMounts = storage exists, nobody uses it.<br>
+        volumeMounts without volumes = error.
       </div>
     </div>
 
     <div class="qa-item">
       <div class="qa-q" onclick="toggle(this)">
-        <span><span class="lesson-tag">L8</span> What two Terraform resources does every new agent need?</span>
+        <span><span class="lesson-tag">L6</span> emptyDir volume — does it live inside a container?</span>
         <span class="toggle">+</span>
       </div>
       <div class="qa-a">
-        1. <strong>GitHub repository</strong> (<code>github-tf</code>) — where the agent code lives.<br>
-        2. <strong>Vault role</strong> (<code>vault-tf</code>) — grants the agent access to the secrets it needs (GitHub token, K8s credentials, etc.)
+        No — volume lives at <strong>Pod level</strong>, not inside any container.<br>
+        <code>mountPath</code> is just each container's access door into the volume.<br>
+        Two containers can mount the same volume at different paths — they share the same data.
       </div>
     </div>
 
     <div class="qa-item">
       <div class="qa-q" onclick="toggle(this)">
-        <span><span class="lesson-tag">L8</span> What is MCP and why does it matter?</span>
+        <span><span class="lesson-tag">L6</span> PV hostPath.path vs Pod mountPath — what's the difference?</span>
         <span class="toggle">+</span>
       </div>
       <div class="qa-a">
-        <strong>Model Context Protocol</strong> — a standard for exposing tools to LLM clients. Any client that supports MCP (Claude Desktop, Cursor, your own agent) can discover and call your tools. It's how you integrate enterprise Java/Python systems with modern AI tooling without custom SDKs.
+        <strong>hostPath.path</strong> = physical location on the <strong>node</strong> filesystem (WHERE data lives).<br>
+        <strong>mountPath</strong> = path <strong>inside the container</strong> (HOW app accesses it).<br>
+        <pre><code>Container writes → /app/data/file.txt (mountPath)
+                        ↓
+Actually stored → /mnt/data/file.txt (hostPath on node)</code></pre>
       </div>
     </div>
 
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L6</span> Is spec.hostPath.type mandatory in a PV?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        No — only <code>path</code> is required. <code>type</code> adds validation.<br>
+        Omit = no checks. <code>DirectoryOrCreate</code> = create if missing. <code>Directory</code> = must exist.<br>
+        In CKA exam: add <code>type</code> only if question specifically mentions it.
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L6</span> Does PVC mandate namespace in YAML?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        No — namespace defaults to <code>default</code> if omitted.<br>
+        Set via YAML <code>metadata.namespace</code>, or <code>kubectl apply -f pvc.yaml -n staging</code>, or current context namespace.<br>
+        PV is cluster-scoped — namespace never applies to PV.
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L6</span> PV 20Gi + PVC 10Gi — can remaining 10Gi be used by another PVC?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        <strong>No!</strong> PV is an atomic unit — once Bound, entirely locked to one PVC. The remaining 10Gi is wasted.<br>
+        Solution: use <strong>StorageClass dynamic provisioning</strong> — creates PV of exactly the requested size, zero waste.
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L6</span> Can we expand or shrink a PVC?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        <strong>Expand</strong> (20→25Gi) = ✅ allowed if <code>allowVolumeExpansion: true</code> in StorageClass.<br>
+        <strong>Shrink</strong> (20→10Gi) = ❌ never supported — potential data loss.<br>
+        To shrink: backup → delete PVC → create new smaller PVC → restore data.
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L6</span> StorageClass has no spec section — typo?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        Not a typo! StorageClass is a configuration object, not a desired-state object.<br>
+        All fields (<code>provisioner</code>, <code>parameters</code>, <code>reclaimPolicy</code>) are top-level — no <code>spec</code> wrapper.<br>
+        Same for ConfigMap (<code>data:</code>) and Secret (<code>data:</code>) — no spec either.
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L6</span> Why are ConfigMap and Secret used as volumes?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        Env vars can't pass entire config files, TLS certs, or multi-line content cleanly.<br>
+        As volumes: each ConfigMap/Secret key becomes a <strong>file</strong> inside the container.<br>
+        Killer feature: volume files <strong>auto-update</strong> when ConfigMap/Secret changes (~60s) — no pod restart!<br>
+        Use env vars for simple key=value. Use volumes for config files, certs, SSH keys.
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L6</span> What does --from-literal=config.yaml="..." mean?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        <code>--from-literal=KEY=VALUE</code> — KEY becomes the filename when mounted as volume.<br>
+        <code>\n</code> = newline character in the value.<br>
+        <pre><code>--from-literal=config.yaml="host: localhost\nport: 8080"
+# creates file /etc/config/config.yaml with content:
+# host: localhost
+# port: 8080</code></pre>
+        Prefer <code>--from-file=config.yaml=./config.yaml</code> for real multi-line configs.
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <div class="qa-section" id="scheduling">
+  <h2>📅 Scheduling</h2>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L9</span> What is the difference between Taint and Toleration?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        <strong>Taint</strong> = node repels pods — "keep away" sign on a node.<br>
+        <strong>Toleration</strong> = pod's pass to schedule on a tainted node — "I am allowed in despite the sign".<br>
+        Toleration does NOT guarantee placement — combine with nodeSelector/affinity for that.
+        <pre><code>kubectl taint node worker-1 gpu=true:NoSchedule
+# Pod needs this to schedule there:
+tolerations:
+- key: "gpu"
+  operator: "Equal"
+  value: "true"
+  effect: "NoSchedule"</code></pre>
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L9</span> Three taint effects — what's the difference?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        <strong>NoSchedule</strong> = block new pods. Existing pods stay.<br>
+        <strong>PreferNoSchedule</strong> = soft version — tries to avoid but not guaranteed.<br>
+        <strong>NoExecute</strong> = block new pods AND evict existing pods without toleration. Strongest!
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L9</span> What happens to a static pod when you kubectl delete it?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        It comes back immediately! kubelet keeps recreating it from the manifest file.<br>
+        To truly delete a static pod — <strong>remove the manifest file</strong>:
+        <pre><code>rm /etc/kubernetes/manifests/my-static-pod.yaml
+# kubelet detects removal → pod deleted ✅</code></pre>
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L9</span> OOMKilled — what causes it and how to fix?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        Container exceeded its <strong>memory limit</strong> → Linux kernel kills it immediately.<br>
+        CPU excess = throttled (slowed), not killed.<br>
+        Fix: increase memory limit or fix memory leak in app.
+        <pre><code>kubectl describe pod app | grep -i oom
+# Last State: OOMKilled
+kubectl set resources deployment/app --limits=memory=256Mi</code></pre>
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L8/9</span> Is drain safe for batch jobs?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        <strong>Deployments/servers</strong> → ✅ safe — pods gracefully terminated and recreated on another node.<br>
+        <strong>Batch Jobs</strong> → ⚠️ risky — pod evicted mid-execution, job may restart from beginning, work lost.<br>
+        Best practice: wait for jobs to finish before draining, or design jobs as idempotent.
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L8/9</span> Does --delete-emptydir-data cause data deletion?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        No — it's a <strong>safety acknowledgement</strong>, not the cause.<br>
+        emptyDir is always destroyed when its pod is evicted (tied to pod lifetime).<br>
+        K8s blocks drain by default to warn you. The flag says "I know, proceed anyway".<br>
+        If emptyDir data matters → migrate to PVC before draining!
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L8</span> What does uncordon do? Does it move pods back?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        Uncordon makes node schedulable again — reopens the "entrance door".<br>
+        <strong>No</strong> — pods do NOT automatically move back. Existing pods stay on other nodes.<br>
+        Only NEW pods or rescheduled pods land on the uncordoned node going forward.
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L8</span> cordon vs drain vs uncordon — simple analogy?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        <strong>cordon</strong> = lock shop entrance. Existing customers (pods) stay and finish. No new customers.<br>
+        <strong>drain</strong> = lock entrance + escort all customers out immediately (gracefully).<br>
+        <strong>uncordon</strong> = unlock entrance. New customers welcome again.<br><br>
+        drain = cordon + evict all pods gracefully (SIGTERM + gracePeriod).
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L8</span> Do Deployment/ReplicaSet objects run on worker nodes?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        No — Deployment/ReplicaSet are <strong>control objects stored in etcd</strong> (control plane).<br>
+        Only <strong>Pods</strong> run on worker nodes.<br>
+        When drain evicts pods, ReplicaSet notices (via controller-manager) and recreates them on other nodes.
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <div class="qa-section" id="probes">
+  <h2>🟢 Probes &amp; Init Containers</h2>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L13</span> Liveness vs Readiness — key difference?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        <strong>Liveness failure</strong> → container <strong>restarted</strong>.<br>
+        <strong>Readiness failure</strong> → pod <strong>removed from Service endpoints</strong>, no restart.<br>
+        <code>READY: 0/1 STATUS: Running</code> = readiness failing (not liveness).
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L13</span> When to use startupProbe?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        For slow-starting apps (Java, legacy). Without it: liveness fires too early → kills before ready → infinite restart loop.<br>
+        startupProbe runs first, liveness/readiness only start after startup succeeds.
+        <pre><code>startupProbe:
+  failureThreshold: 30   # 30 × 10s = 5 min to start
+  periodSeconds: 10</code></pre>
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L13</span> successThreshold must be 1 for liveness — confirm?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        Yes — liveness and startup probes require <code>successThreshold: 1</code>.<br>
+        Only readiness allows &gt; 1. Setting successThreshold: 3 on liveness = validation error!
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L13</span> Init containers — order and status?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        Run <strong>sequentially</strong> — each must exit 0 before next starts.<br>
+        Main container starts only after ALL init containers succeed.<br>
+        <code>Init:0/2</code> = 0 of 2 init containers done (not ready count!).<br>
+        Get logs: <code>kubectl logs pod -c init-container-name</code>
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L13</span> port-forward blocks terminal — how to background?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        <pre><code>kubectl port-forward pod/nginx 8080:80 &amp;  # background
+kill %1                                   # stop it</code></pre>
+        Debug tool only — NOT for production traffic.
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L13</span> kubectl apply says field is immutable. Fix?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        Pod spec fields are immutable after creation. Use force replace:
+        <pre><code>kubectl replace --force -f pod.yaml
+# deletes + recreates the pod</code></pre>
+        For Deployments: <code>kubectl apply</code> always works (rolling update).
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>🔧 Linux / Tools</h2>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span>What is BusyBox?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        300+ Linux commands (ping, wget, nslookup, sh, grep...) in a single ~1MB binary.<br>
+        Used as a throwaway debug pod in Kubernetes — starts in seconds, deleted after use.<br>
+        <pre><code>kubectl run test --image=busybox --rm -it --restart=Never \
+  -- nslookup web-svc.default.svc.cluster.local</code></pre>
+        <code>--rm</code> = delete pod on exit. <code>--restart=Never</code> = run once, don't restart.
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span>What is Alpine Linux?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        ~5MB minimal Linux distro. Uses <code>apk</code> package manager and BusyBox internally.<br>
+        Most popular Docker base image — nginx:alpine, python:alpine etc. are much smaller than full versions.<br>
+        Use when you need more tools than busybox but not full Ubuntu.
+        <pre><code>kubectl run debug --image=alpine --rm -it --restart=Never -- sh
+apk add curl bind-tools   # inside the shell</code></pre>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <div class="qa-section" id="security">
+  <h2>🔐 Security / TLS</h2>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span>How does HTTPS / TLS work? If public key is visible, how is it secure?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        Public key encrypts, private key decrypts — only the server has the private key.<br>
+        Anyone can lock a box with the public key — only server can open it.<br><br>
+        <strong>Flow:</strong><br>
+        1. Server sends certificate (contains public key) — visible to all ✅<br>
+        2. Client verifies cert is signed by trusted CA<br>
+        3. Client generates random <strong>Session Key</strong>, encrypts with server's public key<br>
+        4. Server decrypts with private key → now both share the Session Key<br>
+        5. All further traffic encrypted with Session Key<br><br>
+        Each connection gets its own unique Session Key — Client A cannot see Client B's traffic.
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span><span class="lesson-tag">L4</span> TLS in Kubernetes Ingress — what do I need to know for CKA?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        <pre><code>spec:
+  tls:
+  - hosts: [myapp.com]
+    secretName: myapp-tls    # Secret with tls.crt + tls.key
+
+# Create the secret:
+kubectl create secret tls myapp-tls \
+  --cert=tls.crt --key=tls.key</code></pre>
+        SSL Termination = Ingress decrypts HTTPS → passes plain HTTP to backend pods.<br>
+        CKA needs: create tls Secret, reference in Ingress. Not: cert generation or CA chains.
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ══ Misc ══ -->
+  <div class="qa-section" id="misc">
+  <h2>⚙️ Misc / Commands</h2>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span>export k=kubectl vs alias k=kubectl — which is correct?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        <code>export k=kubectl</code> → ❌ sets environment variable, not a command.<br>
+        <code>alias k=kubectl</code> → ✅ creates a command shortcut.
+        <pre><code>alias k=kubectl
+complete -F __start_kubectl k   # enable autocomplete</code></pre>
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span>kubectl create svc nodeport — correct flags?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        <pre><code>kubectl create service nodeport webapp-service \
+  --node-port=30080 \
+  --tcp=8080:8080 \
+  --dry-run=client -o yaml</code></pre>
+        Easier: <code>kubectl expose deployment</code> auto-sets selector, then add nodePort in YAML.
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span>Can we add label/selector in kubectl create service command?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        No — no <code>--selector</code> flag. Auto-generates selector = service name (may not match pods!).<br>
+        Use <code>kubectl expose</code> which auto-matches selector from deployment.
+        <pre><code># Add metadata label after:
+kubectl label service webapp-service env=prod</code></pre>
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span>How to remove a label using kubectl?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        Trailing dash after key name = remove:
+        <pre><code>kubectl label pod nginx env-           # remove one
+kubectl label pod nginx env- tier-     # remove multiple
+kubectl taint node worker-1 gpu=true:NoSchedule-  # same for taints!</code></pre>
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span>explain wget -qO-</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        <code>-q</code> = quiet. <code>-O-</code> = output to stdout (dash = stdout, not a file).<br>
+        Together: silently print HTTP response body to terminal.
+        <pre><code>wget -qO- http://web-svc:80
+# equivalent: curl -s http://web-svc:80
+# busybox has wget, NOT curl. Use alpine for curl.</code></pre>
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span>explain journalctl -u</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        <code>journalctl</code> = reads systemd service logs. <code>-u</code> = unit (service name).
+        <pre><code>journalctl -u kubelet -n 50     # last 50 lines
+journalctl -u kubelet -f        # follow live
+journalctl -u kubelet --since "1h ago"</code></pre>
+        Works even when kubectl is broken (API server down) — essential for node troubleshooting!
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span>explain cat &lt;&lt;EOF | kubectl apply -f -</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        <code>&lt;&lt;EOF...EOF</code> = here document (inline text block). <code>|</code> = pipe. <code>-f -</code> = read stdin.
+        <pre><code>cat &lt;&lt;EOF | kubectl apply -f -
+apiVersion: v1
+kind: Pod
+...
+EOF
+# No temp file needed ✔ faster in exam ✔</code></pre>
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span>rollout update — does Ctrl+C cancel it?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        No! <code>kubectl rollout status</code> is a watcher only. Ctrl+C stops watching, not the rollout.<br>
+        Rollout runs in kube-controller-manager, independent of your terminal.
+        <pre><code>kubectl rollout pause deployment/web   # freeze
+kubectl rollout undo deployment/web    # revert</code></pre>
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span>kubectl top — shows top 5/10 or all?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        Shows ALL. Use <code>head</code> to limit:
+        <pre><code>kubectl top pods --sort-by=memory | head -6   # top 5
+kubectl top pods -A --sort-by=cpu | head -11  # top 10</code></pre>
+        Requires Metrics Server. Sort options: <code>cpu</code> or <code>memory</code> only.
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span>what is Flannel?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        CNI plugin — creates overlay network so pods communicate across nodes.<br>
+        Runs as DaemonSet (one pod per node). Flannel pod dies → <code>NetworkUnavailable=True</code>.<br>
+        Fix: delete broken Flannel pod → DaemonSet recreates automatically.
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span>why etcd not restarted after kubeadm certs renew all?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        etcd reloads certs gracefully. Restarting risks data corruption.<br>
+        After renewal restart: apiserver, controller-manager, scheduler — NOT etcd.
+        <pre><code># Also update kubeconfig!
+cp /etc/kubernetes/admin.conf ~/.kube/config</code></pre>
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span>in set image — is container name optional for single-container pod?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        No — always required for <code>kubectl set image</code>:
+        <pre><code>kubectl set image pod/myapp myapp=nginx:1.25  # ✔ required
+kubectl set image pod/myapp nginx:1.25        # ❌ fails</code></pre>
+        Compare: <code>kubectl logs</code> and <code>kubectl exec</code> — container name optional for single container.
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span>preferred affinity weight:100 — does it become required?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        No — weight controls scoring strength only. Pod still schedules anywhere if no match.<br>
+        Only <code>requiredDuringScheduling</code> blocks scheduling (pod stays Pending).
+        <pre><code>weight: 100  # strongest preference, still SOFT rule</code></pre>
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span>preferred affinity — sequential or additive scoring?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        <strong>Additive</strong> — all rules scored simultaneously and summed per node:
+        <pre><code>weight:80 region=us + weight:40 disk=ssd
+Node with both  = 120 ✔ wins
+Node with none  =   0 → still schedules here if only option</code></pre>
+      </div>
+    </div>
+
+    <div class="qa-item">
+      <div class="qa-q" onclick="toggle(this)">
+        <span>nodeSelector vs nodeAffinity — brief diff?</span>
+        <span class="toggle">+</span>
+      </div>
+      <div class="qa-a">
+        <code>nodeSelector</code> = exact match only, hard rule only, AND logic only — simple.<br>
+        <code>nodeAffinity</code> = adds OR logic, operators (In/NotIn/Exists/Gt/Lt), soft preferences.<br>
+        Start with nodeSelector; upgrade to nodeAffinity when OR or soft rules needed.
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ══════════ -->
+  <div class="callout callout-tip" style="margin-top:2rem">
+    <strong>🔄 This page is updated after every lesson</strong>
+    New doubts from active lessons get added here automatically.
+    Bookmark this page for exam revision!
   </div>
 
   <nav class="lesson-nav">
-    <a href="../index.html">← Course Home</a>
-    <a href="0001-llm-and-ai-foundations.html">Start from Lesson 1 →</a>
+    <a href="../index.html">← Course Index</a>
+    <a href="0013-probes-init-portforward.html">Lesson 13: Probes &amp; Init Containers →</a>
   </nav>
+
 </div>
 
 <script>
 function toggle(el) {
   const answer = el.nextElementSibling;
   const isOpen = answer.classList.contains('open');
+  // close all
   document.querySelectorAll('.qa-a').forEach(a => a.classList.remove('open'));
   document.querySelectorAll('.qa-q').forEach(q => q.classList.remove('open'));
-  if (!isOpen) { answer.classList.add('open'); el.classList.add('open'); }
+  // open this one if it was closed
+  if (!isOpen) {
+    answer.classList.add('open');
+    el.classList.add('open');
+  }
 }
 </script>
-</body></html>
+</body>
+</html>

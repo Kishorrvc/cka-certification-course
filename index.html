@@ -3,148 +3,287 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>AI Engineer Course</title>
+  <title>CKA Certification Course</title>
   <link rel="stylesheet" href="assets/style.css">
   <style>
     .course-hero {
-      background: linear-gradient(135deg, #7c3aed 0%, #4f46e5 60%, #0ea5e9 100%);
-      color: white; border-radius: 14px;
-      padding: 2.8rem 2.2rem 2.4rem; margin-bottom: 2.5rem; text-align: center;
+      background: linear-gradient(135deg, #326ce5 0%, #1a3a6b 100%);
+      color: white;
+      border-radius: 12px;
+      padding: 2.5rem 2rem;
+      margin-bottom: 2.5rem;
+      text-align: center;
     }
-    .course-hero h1 { font-size: 2.4rem; margin-bottom: 0.5rem; font-weight: 800; }
-    .course-hero p  { font-size: 1.05rem; opacity: .88; max-width: 540px; margin: 0 auto .8rem; }
-    .pill { display:inline-block; background:rgba(255,255,255,.18); border-radius:999px;
-            padding:.3em 1em; font-size:.8rem; font-weight:600; margin:.25rem .2rem; }
-    .domain-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:1.1rem; margin-bottom:2.5rem; }
-    .domain-card { background:white; border:1px solid var(--border); border-radius:10px;
-                   padding:1.2rem 1.4rem; border-top:4px solid var(--accent); }
-    .domain-card h3 { font-size:.95rem; color:var(--accent); margin:0 0 .5rem; }
-    .domain-card ul { margin:.3rem 0 0 1rem; font-size:.85rem; color:var(--muted); }
-    .lesson-list { list-style:none; margin:0; padding:0; border:1px solid var(--border); border-radius:10px; overflow:hidden; }
-    .lesson-list li { display:flex; align-items:center; gap:1rem; padding:.9rem 1.2rem;
-                      border-bottom:1px solid var(--border); background:white; }
-    .lesson-list li:last-child { border-bottom:none; }
-    .lesson-list li:hover { background:var(--accent-light); }
-    .num  { background:var(--accent); color:white; font-weight:700; font-size:.8rem;
-            width:2.1rem; height:2.1rem; border-radius:50%;
-            display:flex; align-items:center; justify-content:center; flex-shrink:0; }
-    .lesson-list a   { text-decoration:none; color:var(--fg); font-weight:600; flex:1; font-size:.95rem; }
-    .domain-tag      { font-size:.72rem; background:var(--accent-light); color:var(--accent);
-                       padding:.2em .7em; border-radius:4px; white-space:nowrap; }
-    .status-done     { color:var(--success); font-size:.82rem; font-weight:600; white-space:nowrap; }
-    .status-todo     { color:var(--muted);   font-size:.82rem; white-space:nowrap; }
-    .qa-btn { display:inline-flex; align-items:center; gap:.6rem; background:var(--accent);
-              color:white; padding:.7rem 1.4rem; border-radius:8px; text-decoration:none;
-              font-weight:600; margin-bottom:1.6rem; font-size:.95rem; }
-    .qa-btn:hover { opacity:.88; }
-    section.lessons h2 { margin-top:2rem; }
+    .course-hero h1 { font-size: 2.2rem; margin-bottom: 0.5rem; }
+    .course-hero p  { opacity: 0.85; font-size: 1.05rem; }
+    .course-hero .badges { margin-top: 1rem; display: flex; gap: 0.7rem; justify-content: center; flex-wrap: wrap; }
+    .badge {
+      background: rgba(255,255,255,0.2);
+      border-radius: 999px;
+      padding: 0.3em 0.9em;
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+
+    .domain-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 1.2rem;
+      margin-bottom: 2.5rem;
+    }
+
+    .domain-card {
+      background: white;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.2rem 1.4rem;
+      border-top: 4px solid var(--accent);
+    }
+
+    .domain-card h3 { margin-top: 0; font-size: 1rem; color: var(--accent); }
+    .domain-card .weight { font-size: 0.8rem; color: var(--muted); margin-bottom: 0.8rem; }
+    .domain-card ul { margin-left: 1rem; font-size: 0.9rem; }
+    .domain-card li { margin-bottom: 0.2rem; }
+
+    .lesson-list { list-style: none; margin: 0; padding: 0; }
+    .lesson-list li {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      padding: 0.8rem 1rem;
+      border-bottom: 1px solid var(--border);
+      border-radius: 6px;
+      transition: background 0.1s;
+    }
+    .lesson-list li:hover { background: var(--accent-light); }
+    .lesson-list .num {
+      background: var(--accent);
+      color: white;
+      font-weight: 700;
+      font-size: 0.8rem;
+      width: 2rem;
+      height: 2rem;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .lesson-list a { text-decoration: none; color: var(--fg); font-weight: 500; flex: 1; }
+    .lesson-list a:hover { color: var(--accent); }
+    .lesson-list .domain-tag {
+      font-size: 0.75rem;
+      background: var(--accent-light);
+      color: var(--accent);
+      padding: 0.2em 0.6em;
+      border-radius: 4px;
+      white-space: nowrap;
+    }
+    .status-todo     { color: var(--muted); font-size: 0.8rem; }
+    .status-done     { color: var(--success); font-size: 0.8rem; }
   </style>
 </head>
 <body>
 <div class="page">
 
   <div class="course-hero">
-    <h1>⚡ AI Engineer Course</h1>
-    <p>From DevOps engineer to AI agent builder — grounded in real production experience</p>
-    <div>
-      <span class="pill">8 Domains</span>
-      <span class="pill">8 Lessons</span>
-      <span class="pill">Beginner → Production</span>
-      <span class="pill">Hands-on Quizzes</span>
+    <h1>⎈ CKA Certification Course</h1>
+    <p>Certified Kubernetes Administrator — Hands-on, exam-focused, terminal-first</p>
+    <div class="badges">
+      <span class="badge">📋 5 Domains</span>
+      <span class="badge">⏱ 2hr Exam</span>
+      <span class="badge">✅ 66% to Pass</span>
+      <span class="badge">🌐 Open Docs Allowed</span>
     </div>
   </div>
 
-  <a class="qa-btn" href="lessons/qa-reference.html">❓ Q&amp;A Quick Reference — All concepts in one place</a>
-
-  <h2>📊 Course Domains</h2>
+  <!-- Exam Domain Overview -->
+  <h2>📊 Exam Domains & Weightings</h2>
   <div class="domain-grid">
+
     <div class="domain-card">
-      <h3>1. LLM &amp; AI Foundations</h3>
-      <ul><li>What LLMs are &amp; how they work</li><li>Tokens, context, temperature</li><li>AI vs ML vs Agents</li></ul>
+      <h3>1. Cluster Architecture, Installation & Configuration</h3>
+      <div class="weight">25% of exam</div>
+      <ul>
+        <li>Cluster components (etcd, API server, scheduler)</li>
+        <li>kubeadm install & upgrade</li>
+        <li>RBAC & Service Accounts</li>
+        <li>etcd backup & restore</li>
+      </ul>
     </div>
+
     <div class="domain-card">
-      <h3>2. Agentic AI — Concepts</h3>
-      <ul><li>What makes something an "agent"</li><li>Tools, nodes, routes</li><li>Graph vs chat agents</li></ul>
+      <h3>2. Workloads & Scheduling</h3>
+      <div class="weight">15% of exam</div>
+      <ul>
+        <li>Deployments, ReplicaSets, DaemonSets</li>
+        <li>ConfigMaps & Secrets</li>
+        <li>Resource limits & requests</li>
+        <li>Node selectors, affinity, taints & tolerations</li>
+      </ul>
     </div>
+
     <div class="domain-card">
-      <h3>3. Graph-Based Pipelines</h3>
-      <ul><li>Pipeline design patterns</li><li>Fan-out / fan-in</li><li>WASM compilation</li></ul>
+      <h3>3. Services & Networking</h3>
+      <div class="weight">20% of exam</div>
+      <ul>
+        <li>ClusterIP, NodePort, LoadBalancer</li>
+        <li>Ingress & Ingress Controllers</li>
+        <li>CoreDNS</li>
+        <li>Network Policies</li>
+      </ul>
     </div>
+
     <div class="domain-card">
-      <h3>4. Prompt Engineering</h3>
-      <ul><li>Grounding &amp; hallucination</li><li>Structured extraction</li><li>Runtime overrides</li></ul>
+      <h3>4. Storage</h3>
+      <div class="weight">10% of exam</div>
+      <ul>
+        <li>PersistentVolumes & PVCs</li>
+        <li>StorageClasses</li>
+        <li>Volume types & mounts</li>
+      </ul>
     </div>
+
     <div class="domain-card">
-      <h3>5. Multi-Agent Orchestration</h3>
-      <ul><li>Sub-agent delegation</li><li>Context passing</li><li>Conversation state</li></ul>
+      <h3>5. Troubleshooting</h3>
+      <div class="weight">30% of exam</div>
+      <ul>
+        <li>Application & cluster failures</li>
+        <li>Node troubleshooting</li>
+        <li>Logging & monitoring</li>
+        <li>Networking issues</li>
+      </ul>
     </div>
-    <div class="domain-card">
-      <h3>6. AI Agent Testing</h3>
-      <ul><li>MockPlatform pattern</li><li>Node unit tests</li><li>Pipeline integration tests</li></ul>
-    </div>
-    <div class="domain-card">
-      <h3>7. AIOps</h3>
-      <ul><li>LLM-driven issue triage</li><li>K8s + Prometheus + LLM</li><li>Safe production patterns</li></ul>
-    </div>
-    <div class="domain-card">
-      <h3>8. Agent Infrastructure</h3>
-      <ul><li>GitOps for agents</li><li>Versioning &amp; deployment</li><li>MCP servers</li></ul>
-    </div>
+
   </div>
 
-  <section class="lessons">
-    <h2>📚 Lessons</h2>
-    <ul class="lesson-list">
-      <li>
-        <div class="num">1</div>
-        <a href="lessons/0001-llm-and-ai-foundations.html">LLM &amp; AI Foundations</a>
-        <span class="domain-tag">Foundations</span>
-        <span class="status-done">✅ Ready</span>
-      </li>
-      <li>
-        <div class="num">2</div>
-        <a href="lessons/0002-agentic-ai-concepts.html">Agentic AI — Concepts &amp; Patterns</a>
-        <span class="domain-tag">Agents</span>
-        <span class="status-done">✅ Ready</span>
-      </li>
-      <li>
-        <div class="num">3</div>
-        <a href="lessons/0003-graph-based-pipelines.html">Graph-Based Agent Pipelines</a>
-        <span class="domain-tag">Pipelines</span>
-        <span class="status-done">✅ Ready</span>
-      </li>
-      <li>
-        <div class="num">4</div>
-        <a href="lessons/0004-prompt-engineering.html">LLM Prompt Engineering</a>
-        <span class="domain-tag">Prompts</span>
-        <span class="status-done">✅ Ready</span>
-      </li>
-      <li>
-        <div class="num">5</div>
-        <a href="lessons/0005-multi-agent-orchestration.html">Multi-Agent Orchestration</a>
-        <span class="domain-tag">Orchestration</span>
-        <span class="status-done">✅ Ready</span>
-      </li>
-      <li>
-        <div class="num">6</div>
-        <a href="lessons/0006-ai-agent-testing.html">AI Agent Testing</a>
-        <span class="domain-tag">Testing</span>
-        <span class="status-done">✅ Ready</span>
-      </li>
-      <li>
-        <div class="num">7</div>
-        <a href="lessons/0007-aiops.html">AIOps — AI for DevOps</a>
-        <span class="domain-tag">AIOps</span>
-        <span class="status-done">✅ Ready</span>
-      </li>
-      <li>
-        <div class="num">8</div>
-        <a href="lessons/0008-agent-infrastructure.html">Agent Infrastructure &amp; Deployment</a>
-        <span class="domain-tag">Infra</span>
-        <span class="status-done">✅ Ready</span>
-      </li>
-    </ul>
-  </section>
+  <!-- Q&A Reference -->
+  <div style="margin-bottom:1.5rem">
+    <a href="lessons/qa-reference.html"
+       style="display:inline-flex;align-items:center;gap:.6rem;background:#326ce5;color:white;
+              padding:.7rem 1.4rem;border-radius:8px;text-decoration:none;font-weight:600">
+      ❓ Q&amp;A Quick Reference — All doubts in one place
+    </a>
+  </div>
+
+  <!-- Lessons -->
+  <h2>📚 Lessons</h2>
+  <ul class="lesson-list">
+
+    <li>
+      <div class="num">1</div>
+      <a href="lessons/0001-kubernetes-architecture.html">Kubernetes Architecture — The Big Picture</a>
+      <span class="domain-tag">Cluster Architecture</span>
+      <span class="status-done">✅ Ready</span>
+    </li>
+
+    <li>
+      <div class="num">2</div>
+      <a href="lessons/0002-kubectl-basics.html">kubectl Basics — Your Exam Command Center</a>
+      <span class="domain-tag">All Domains</span>
+      <span class="status-done">✅ Ready</span>
+    </li>
+
+    <li>
+      <div class="num">3</div>
+      <a href="lessons/0003-pods-deployments-replicasets.html">Pods, Deployments & ReplicaSets</a>
+      <span class="domain-tag">Workloads</span>
+      <span class="status-done">✅ Ready</span>
+    </li>
+
+    <li>
+      <div class="num">4</div>
+      <a href="lessons/0004-services-networking.html">Services &amp; Networking Deep Dive</a>
+      <span class="domain-tag">Networking</span>
+      <span class="status-done">✅ Ready</span>
+    </li>
+
+    <li>
+      <div class="num">5</div>
+      <a href="lessons/0005-rbac.html">RBAC — Roles, Bindings &amp; Service Accounts</a>
+      <span class="domain-tag">Cluster Architecture</span>
+      <span class="status-done">✅ Ready</span>
+    </li>
+
+    <li>
+      <div class="num">6</div>
+      <a href="lessons/0006-storage.html">Storage — PV, PVC &amp; StorageClasses</a>
+      <span class="domain-tag">Storage</span>
+      <span class="status-done">✅ Ready</span>
+    </li>
+
+    <li>
+      <div class="num">7</div>
+      <a href="lessons/0007-etcd-backup-restore.html">etcd Backup &amp; Restore</a>
+      <span class="domain-tag">Cluster Architecture</span>
+      <span class="status-done">✅ Ready</span>
+    </li>
+
+    <li>
+      <div class="num">8</div>
+      <a href="lessons/0008-cluster-upgrade.html">Cluster Upgrade with kubeadm</a>
+      <span class="domain-tag">Cluster Architecture</span>
+      <span class="status-done">✅ Ready</span>
+    </li>
+
+    <li>
+      <div class="num">9</div>
+      <a href="lessons/0009-scheduling.html">Scheduling — Taints, Affinity, Resources &amp; More</a>
+      <span class="domain-tag">Workloads</span>
+      <span class="status-done">✅ Ready</span>
+    </li>
+
+    <li>
+      <div class="num">10</div>
+      <a href="lessons/0010-configmaps-secrets.html">ConfigMaps &amp; Secrets</a>
+      <span class="domain-tag">Workloads</span>
+      <span class="status-done">✅ Ready</span>
+    </li>
+
+    <li>
+      <div class="num">11</div>
+      <a href="lessons/0011-troubleshooting-apps.html">Troubleshooting — Application Failures</a>
+      <span class="domain-tag">Troubleshooting</span>
+      <span class="status-done">✅ Ready</span>
+    </li>
+
+    <li>
+      <div class="num">12</div>
+      <a href="lessons/0012-troubleshooting-nodes.html">Troubleshooting — Cluster &amp; Node Failures</a>
+      <span class="domain-tag">Troubleshooting</span>
+      <span class="status-done">✅ Ready</span>
+    </li>
+
+    <li>
+      <div class="num">13</div>
+      <a href="lessons/0013-probes-init-portforward.html">Probes, Init Containers &amp; port-forward</a>
+      <span class="domain-tag">Workloads</span>
+      <span class="status-done">✅ Ready</span>
+    </li>
+
+    <li>
+      <div class="num">14</div>
+      <a href="lessons/0014-cni-logging-kubeconfig.html">CNI, Logging &amp; kubeconfig</a>
+      <span class="domain-tag">Networking</span>
+      <span class="status-done">✅ Ready</span>
+    </li>
+
+  </ul>
+
+  <!-- Resources -->
+  <h2>🔗 Key Resources</h2>
+  <ul>
+    <li><a href="https://kubernetes.io/docs/home/" target="_blank">kubernetes.io/docs</a> — Official docs (open during exam!)</li>
+    <li><a href="https://kubernetes.io/docs/reference/kubectl/cheatsheet/" target="_blank">kubectl Cheat Sheet</a> — Bookmark this</li>
+    <li><a href="https://github.com/cncf/curriculum" target="_blank">CKA Curriculum (CNCF)</a> — Exact exam topics</li>
+    <li><a href="https://killer.sh" target="_blank">killer.sh</a> — Best exam simulator (free with exam registration)</li>
+  </ul>
+
+  <div class="callout callout-tip" style="margin-top:2rem">
+    <strong>💡 Exam Tip</strong>
+    The CKA is a <strong>hands-on terminal exam</strong>. Speed with <code>kubectl</code> imperative commands is critical.
+    Practice generating YAML with <code>--dry-run=client -o yaml</code> every single day!
+  </div>
 
 </div>
 </body>

@@ -1,0 +1,832 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 3 — Pods, Deployments & ReplicaSets | CKA Course</title>
+  <link rel="stylesheet" href="../assets/style.css">
+  <script src="../assets/quiz.js" defer></script>
+</head>
+<body>
+<div class="page">
+
+  <!-- ── Header ── -->
+  <header class="lesson-header">
+    <div class="breadcrumb">
+      <a href="../index.html">⎈ CKA Course</a> › Workloads &amp; Scheduling
+    </div>
+    <h1>Pods, Deployments &amp; ReplicaSets</h1>
+    <div class="meta">
+      <span>📘 Lesson 3 of 10</span>
+      <span>⏱ ~40 min</span>
+      <span>🎯 Domain 2: Workloads &amp; Scheduling <span class="exam-weight">15%</span></span>
+    </div>
+  </header>
+
+  <div class="progress-bar"><div class="progress-bar-fill" style="width:30%"></div></div>
+
+  <div class="callout callout-info">
+    <strong>🎯 Lesson Goal</strong>
+    Understand Pods, ReplicaSets and Deployments — the core building blocks of every
+    Kubernetes workload. You will create, update, scale and roll back Deployments
+    using both imperative commands and YAML, exactly as required in the CKA exam.
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>1. The Pod — Smallest Deployable Unit</h2>
+
+  <p>
+    A <strong>Pod</strong> is a wrapper around one or more containers that share:
+  </p>
+  <ul>
+    <li><strong>Network</strong> — same IP address, same port space</li>
+    <li><strong>Storage</strong> — can share mounted volumes</li>
+    <li><strong>Lifecycle</strong> — started, stopped and scheduled together</li>
+  </ul>
+
+  <pre><code># Simplest possible Pod — imperative
+kubectl run nginx --image=nginx
+
+# Check it
+kubectl get pod nginx
+# NAME    READY   STATUS    RESTARTS   AGE
+# nginx   1/1     Running   0          5s
+
+# See which node it landed on
+kubectl get pod nginx -o wide
+# NAME    READY   STATUS    IP           NODE
+# nginx   1/1     Running   10.244.1.4   worker-1</code></pre>
+
+  <h3>Pod YAML — Full Structure</h3>
+  <pre><code># Generate it first with dry-run
+kubectl run nginx --image=nginx:1.21 --port=80 \
+  --dry-run=client -o yaml > pod.yaml</code></pre>
+
+  <pre><code># pod.yaml — annotated
+apiVersion: v1          # API group for core resources
+kind: Pod               # resource type
+metadata:
+  name: nginx           # Pod name — must be unique in namespace
+  namespace: default    # omit to use default
+  labels:               # key-value tags — used by Services to find Pods
+    app: nginx
+    tier: frontend
+spec:
+  containers:
+  - name: nginx         # container name inside the Pod
+    image: nginx:1.21   # image:tag — always pin the tag in production!
+    ports:
+    - containerPort: 80 # informational only — does NOT expose externally
+    resources:          # always set in real clusters
+      requests:
+        memory: "64Mi"
+        cpu: "250m"
+      limits:
+        memory: "128Mi"
+        cpu: "500m"
+    env:                # environment variables
+    - name: ENV
+      value: "production"</code></pre>
+
+  <div class="callout callout-warn">
+    <strong>⚠️ Common Misconception</strong>
+    <code>containerPort</code> does <strong>not</strong> expose the Pod externally.
+    It is purely documentation. To expose a Pod, you need a <strong>Service</strong>
+    (covered in Lesson 4).
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>2. Pod Lifecycle — States You Must Know</h2>
+
+  <table>
+    <thead><tr><th>Status</th><th>Meaning</th><th>What to do</th></tr></thead>
+    <tbody>
+      <tr><td><code>Pending</code></td><td>Scheduled but not yet started — pulling image or waiting for a node</td><td><code>kubectl describe pod</code> → check Events</td></tr>
+      <tr><td><code>Running</code></td><td>At least one container is running</td><td>All good ✅</td></tr>
+      <tr><td><code>Succeeded</code></td><td>All containers exited with code 0 (Jobs)</td><td>Expected for batch jobs</td></tr>
+      <tr><td><code>Failed</code></td><td>Container exited with non-zero code</td><td><code>kubectl logs --previous</code></td></tr>
+      <tr><td><code>CrashLoopBackOff</code></td><td>Container keeps crashing — K8s backing off restarts</td><td><code>kubectl logs --previous</code> + <code>describe</code></td></tr>
+      <tr><td><code>ImagePullBackOff</code></td><td>Cannot pull the image (wrong name, no auth)</td><td>Check image name + imagePullSecrets</td></tr>
+      <tr><td><code>OOMKilled</code></td><td>Container exceeded memory limit</td><td>Increase memory limit</td></tr>
+      <tr><td><code>Terminating</code></td><td>Pod is being deleted (waiting graceful shutdown)</td><td>Force: <code>--force --grace-period=0</code></td></tr>
+    </tbody>
+  </table>
+
+  <h3>Diagnosing Pod Issues — The Flow</h3>
+  <pre><code># Step 1 — spot the bad status
+kubectl get pods
+# NAME     READY   STATUS             RESTARTS
+# webapp   0/1     CrashLoopBackOff   5
+
+# Step 2 — describe for Events
+kubectl describe pod webapp
+# Events:
+#   Warning  BackOff   2m   kubelet  Back-off restarting failed container
+
+# Step 3 — logs from previous run
+kubectl logs webapp --previous
+# Error: config file /etc/app/config.yaml not found
+
+# Step 4 — exec in if it's running
+kubectl exec -it webapp -- sh</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>3. ReplicaSet — Keeping Pods Alive</h2>
+
+  <p>
+    A <strong>ReplicaSet</strong> ensures a specified number of identical Pod replicas
+    are always running. If a Pod dies, the ReplicaSet creates a new one automatically.
+  </p>
+
+  <pre><code># replicaset.yaml
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: web-rs
+spec:
+  replicas: 3              # always maintain 3 pods
+  selector:                # which pods does this RS own?
+    matchLabels:
+      app: web             # ← must match template labels below!
+  template:                # pod template — used to create new pods
+    metadata:
+      labels:
+        app: web           # ← must match selector above!
+    spec:
+      containers:
+      - name: web
+        image: nginx:1.21</code></pre>
+
+  <pre><code>kubectl apply -f replicaset.yaml
+
+kubectl get rs
+# NAME     DESIRED   CURRENT   READY   AGE
+# web-rs   3         3         3       10s
+
+kubectl get pods
+# NAME           READY   STATUS    RESTARTS
+# web-rs-4xk2p   1/1     Running   0
+# web-rs-7mnt9   1/1     Running   0
+# web-rs-xp8qr   1/1     Running   0
+
+# Delete one pod — watch ReplicaSet recreate it immediately!
+kubectl delete pod web-rs-4xk2p
+kubectl get pods  # a new pod appears instantly</code></pre>
+
+  <div class="callout callout-warn">
+    <strong>⚠️ Selector Must Match Template Labels</strong>
+    If <code>selector.matchLabels</code> does not match <code>template.metadata.labels</code>
+    the ReplicaSet will fail to create. This is a common YAML mistake in the exam!
+  </div>
+
+  <div class="callout callout-tip">
+    <strong>💡 You rarely use ReplicaSet directly</strong>
+    In practice, you almost always use a <strong>Deployment</strong>, which manages
+    a ReplicaSet for you and adds rollout/rollback capabilities. But understanding
+    ReplicaSets explains how Deployments work internally.
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>4. Deployment — The Real Workload Unit</h2>
+
+  <p>
+    A <strong>Deployment</strong> wraps a ReplicaSet and adds:
+  </p>
+  <ul>
+    <li>✅ <strong>Rolling updates</strong> — update image with zero downtime</li>
+    <li>✅ <strong>Rollback</strong> — revert to a previous version instantly</li>
+    <li>✅ <strong>Scaling</strong> — change replica count on the fly</li>
+    <li>✅ <strong>History</strong> — keep track of past revisions</li>
+  </ul>
+
+  <pre><code>┌──────────────────────────────────┐
+│          Deployment              │
+│  (rolling updates + rollback)    │
+│                                  │
+│   ┌──────────────────────────┐   │
+│   │       ReplicaSet v2      │   │
+│   │  (selector: app=web)     │   │
+│   │                          │   │
+│   │  Pod  Pod  Pod  Pod      │   │
+│   └──────────────────────────┘   │
+│   ┌──────────────────────────┐   │
+│   │    ReplicaSet v1 (old)   │   │
+│   │    replicas: 0           │   │  ← kept for rollback
+│   └──────────────────────────┘   │
+└──────────────────────────────────┘</code></pre>
+
+  <h3>Create a Deployment</h3>
+  <pre><code># Imperative — fastest in exam
+kubectl create deployment web --image=nginx:1.21 --replicas=3
+
+# Or generate YAML first
+kubectl create deployment web \
+  --image=nginx:1.21 \
+  --replicas=3 \
+  --dry-run=client -o yaml > deploy.yaml
+
+kubectl apply -f deploy.yaml</code></pre>
+
+  <h3>Deployment YAML — Full Structure</h3>
+  <pre><code># deploy.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  labels:
+    app: web
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: web              # must match template labels
+  strategy:
+    type: RollingUpdate     # default — zero downtime updates
+    rollingUpdate:
+      maxSurge: 1           # max extra pods during update
+      maxUnavailable: 1     # max pods that can be unavailable
+  template:                 # pod template
+    metadata:
+      labels:
+        app: web            # must match selector
+    spec:
+      containers:
+      - name: web
+        image: nginx:1.21
+        ports:
+        - containerPort: 80
+        resources:
+          requests:
+            cpu: "100m"
+            memory: "64Mi"
+          limits:
+            cpu: "200m"
+            memory: "128Mi"</code></pre>
+
+  <pre><code># Verify the deployment
+kubectl get deployment web
+# NAME   READY   UP-TO-DATE   AVAILABLE   AGE
+# web    3/3     3            3           15s
+
+# See the ReplicaSet it created
+kubectl get rs
+# NAME             DESIRED   CURRENT   READY
+# web-7d9f8b4c5f   3         3         3
+
+# See all 3 pods
+kubectl get pods -l app=web
+# NAME                   READY   STATUS
+# web-7d9f8b4c5f-4xk2p   1/1     Running
+# web-7d9f8b4c5f-7mnt9   1/1     Running
+# web-7d9f8b4c5f-xp8qr   1/1     Running</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>5. Scaling a Deployment</h2>
+
+  <pre><code># Scale up to 5 replicas
+kubectl scale deployment web --replicas=5
+
+# Scale down to 2
+kubectl scale deployment web --replicas=2
+
+# Or edit directly in the manifest
+kubectl edit deployment web
+# → find 'replicas:' and change the number, save
+
+# Or patch it
+kubectl patch deployment web -p '{"spec":{"replicas":4}}'
+
+# Verify
+kubectl get deployment web
+# NAME   READY   UP-TO-DATE   AVAILABLE
+# web    5/5     5            5</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>6. Rolling Updates — Zero Downtime</h2>
+
+  <p>
+    When you update the image, Kubernetes performs a <strong>rolling update</strong> —
+    it replaces old Pods with new ones gradually, keeping some always running.
+  </p>
+
+  <pre><code># Update the image — triggers a rolling update
+kubectl set image deployment/web web=nginx:1.25
+
+# Watch it roll out live
+kubectl rollout status deployment/web
+# Waiting for deployment "web" rollout to finish: 1 out of 3 new replicas updated...
+# Waiting for deployment "web" rollout to finish: 2 out of 3 new replicas updated...
+# Waiting for deployment "web" rollout to finish: 2 of 3 updated replicas are available...
+# deployment "web" successfully rolled out
+
+# See what happened — two ReplicaSets now exist
+kubectl get rs
+# NAME                  DESIRED   CURRENT   READY
+# web-7d9f8b4c5f (v1)   0         0         0    ← old, kept for rollback
+# web-9c8f7a3e2d (v2)   3         3         3    ← new, running
+
+# Check rollout history
+kubectl rollout history deployment/web
+# REVISION  CHANGE-CAUSE
+# 1         (none)
+# 2         (none)
+
+# Add a change cause (good practice)
+kubectl annotate deployment web \
+  kubernetes.io/change-cause="update nginx to 1.25"</code></pre>
+
+  <div class="callout callout-tip">
+    <strong>💡 How Rolling Update Works Step by Step</strong>
+    <ol style="margin-top:0.5rem">
+      <li>Creates 1 new Pod with the new image (maxSurge)</li>
+      <li>Waits for it to be Ready</li>
+      <li>Terminates 1 old Pod (maxUnavailable)</li>
+      <li>Repeats until all Pods are updated</li>
+    </ol>
+    At no point are all Pods down — traffic always has somewhere to go!
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>7. Rollback — Undoing an Update</h2>
+
+  <pre><code># Something broke after update — rollback immediately!
+kubectl rollout undo deployment/web
+
+# Verify rollback
+kubectl rollout status deployment/web
+# deployment "web" successfully rolled out
+
+# Rollback to a specific revision
+kubectl rollout history deployment/web
+# REVISION  CHANGE-CAUSE
+# 1         initial deploy nginx:1.21
+# 2         update nginx to 1.25
+# 3         update nginx to 1.26 (broken)
+
+kubectl rollout undo deployment/web --to-revision=1
+
+# Check which image is now running
+kubectl describe deployment web | grep Image
+# Image: nginx:1.21  ✅ back to revision 1</code></pre>
+
+  <div class="callout callout-danger">
+    <strong>🚨 Exam Scenario</strong>
+    "A deployment update caused the app to crash. Roll back to the previous version."
+    Answer: <code>kubectl rollout undo deployment/&lt;name&gt;</code> — memorise this!
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>8. Update Strategy — RollingUpdate vs Recreate</h2>
+
+  <table>
+    <thead><tr><th>Strategy</th><th>Behaviour</th><th>Downtime?</th><th>Use Case</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><code>RollingUpdate</code></td>
+        <td>Replace Pods gradually one at a time</td>
+        <td>❌ No downtime</td>
+        <td>Production (default)</td>
+      </tr>
+      <tr>
+        <td><code>Recreate</code></td>
+        <td>Kill ALL old Pods, then create all new ones</td>
+        <td>⚠️ Brief downtime</td>
+        <td>Dev/test, DB migrations</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <pre><code># Set Recreate strategy
+kubectl patch deployment web \
+  -p '{"spec":{"strategy":{"type":"Recreate"}}}'
+
+# Or in YAML:
+spec:
+  strategy:
+    type: Recreate   # no rollingUpdate block needed</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>9. Other Workload Types</h2>
+
+  <table>
+    <thead><tr><th>Resource</th><th>Purpose</th><th>Example Use</th></tr></thead>
+    <tbody>
+      <tr><td><code>Deployment</code></td><td>Stateless apps, rolling updates</td><td>Web servers, APIs</td></tr>
+      <tr><td><code>ReplicaSet</code></td><td>Maintain N pod replicas (managed by Deployment)</td><td>Rarely used directly</td></tr>
+      <tr><td><code>StatefulSet</code></td><td>Stateful apps, stable pod names &amp; storage</td><td>Databases, Kafka</td></tr>
+      <tr><td><code>DaemonSet</code></td><td>One Pod per node, automatically</td><td>Log agents, monitoring agents</td></tr>
+      <tr><td><code>Job</code></td><td>Run to completion (one-off task)</td><td>DB migration, batch processing</td></tr>
+      <tr><td><code>CronJob</code></td><td>Scheduled Jobs</td><td>Backups, reports</td></tr>
+    </tbody>
+  </table>
+
+  <h3>DaemonSet — One Pod Per Node</h3>
+  <pre><code># daemonset.yaml — runs fluentd on EVERY node
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: fluentd
+spec:
+  selector:
+    matchLabels:
+      app: fluentd
+  template:
+    metadata:
+      labels:
+        app: fluentd
+    spec:
+      containers:
+      - name: fluentd
+        image: fluentd:latest</code></pre>
+
+  <pre><code>kubectl apply -f daemonset.yaml
+
+kubectl get daemonset
+# NAME      DESIRED   CURRENT   READY   NODE SELECTOR
+# fluentd   3         3         3       &lt;none&gt;
+
+# One pod per node — confirm
+kubectl get pods -l app=fluentd -o wide
+# NAME          NODE
+# fluentd-abc   worker-1
+# fluentd-def   worker-2
+# fluentd-ghi   worker-3</code></pre>
+
+  <h3>Job — Run to Completion</h3>
+  <pre><code># job.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: db-migrate
+spec:
+  completions: 1          # run once successfully
+  backoffLimit: 3         # retry up to 3 times on failure
+  template:
+    spec:
+      restartPolicy: Never  # Jobs must use Never or OnFailure
+      containers:
+      - name: migrate
+        image: myapp:latest
+        command: ["python", "manage.py", "migrate"]</code></pre>
+
+  <pre><code># Imperative
+kubectl create job db-migrate --image=myapp:latest \
+  -- python manage.py migrate
+
+kubectl get job
+# NAME         COMPLETIONS   DURATION   AGE
+# db-migrate   1/1           8s         15s  ← completed!</code></pre>
+
+  <h3>CronJob — Scheduled Tasks</h3>
+  <pre><code># Run backup every day at 2am
+kubectl create cronjob backup \
+  --image=backup-tool:latest \
+  --schedule="0 2 * * *" \
+  -- /backup.sh
+
+kubectl get cronjob
+# NAME     SCHEDULE    LAST SCHEDULE   ACTIVE
+# backup   0 2 * * *   2h ago          0</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>10. Exam-Style Full Workflow</h2>
+
+  <p>
+    <strong>Task:</strong> Create a Deployment named <code>api</code> in namespace
+    <code>backend</code> with image <code>myapp:2.1</code>, 4 replicas, label
+    <code>tier=api</code>. Then update to <code>myapp:2.2</code> and roll back
+    if it fails.
+  </p>
+
+  <pre><code># Step 1 — context + namespace
+kubectl config use-context exam-cluster
+kubectl create namespace backend
+
+# Step 2 — generate YAML
+kubectl create deployment api \
+  --image=myapp:2.1 \
+  --replicas=4 \
+  -n backend \
+  --dry-run=client -o yaml > api-deploy.yaml
+
+# Step 3 — add label to pod template (edit the file)
+# In api-deploy.yaml, under spec.template.metadata.labels add:
+#   tier: api
+
+# Step 4 — apply
+kubectl apply -f api-deploy.yaml
+
+# Step 5 — verify
+kubectl get deploy api -n backend
+kubectl get pods -n backend -l app=api --show-labels
+
+# Step 6 — update image
+kubectl set image deployment/api api=myapp:2.2 -n backend
+kubectl annotate deployment api kubernetes.io/change-cause="update to 2.2" -n backend
+
+# Step 7 — watch rollout
+kubectl rollout status deployment/api -n backend
+
+# Step 8 — if broken, rollback
+kubectl rollout undo deployment/api -n backend
+kubectl rollout status deployment/api -n backend</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <!-- QUIZ 1 — Concepts -->
+  <h2>🧠 Quiz — Part 1: Concepts</h2>
+
+  <div class="quiz" data-quiz="wl-q1">
+    <h3>Pods, Deployments &amp; ReplicaSets — Concepts</h3>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="Containers in the same Pod share network (same IP, same ports) and can share volumes. They do NOT share CPU/memory limits — those are set per container.">
+      <p>1. Two containers in the same Pod share which of the following?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="wlq1" value="a"> CPU and memory limits</label>
+        <label><input type="radio" name="wlq1" value="b"> Network namespace (same IP and ports)</label>
+        <label><input type="radio" name="wlq1" value="c"> Linux process namespace by default</label>
+        <label><input type="radio" name="wlq1" value="d"> Container image layers</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="A Deployment manages a ReplicaSet which manages Pods. Deployment → ReplicaSet → Pod is the ownership chain. The Deployment keeps old ReplicaSets for rollback.">
+      <p>2. What is the correct ownership hierarchy?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="wlq2" value="a"> Pod → ReplicaSet → Deployment</label>
+        <label><input type="radio" name="wlq2" value="b"> ReplicaSet → Deployment → Pod</label>
+        <label><input type="radio" name="wlq2" value="c"> Deployment → ReplicaSet → Pod</label>
+        <label><input type="radio" name="wlq2" value="d"> Deployment → Pod → ReplicaSet</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="ImagePullBackOff means Kubernetes cannot pull the container image — wrong image name, wrong tag, or missing imagePullSecret for a private registry.">
+      <p>3. A Pod shows status <code>ImagePullBackOff</code>. What is the most likely cause?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="wlq3" value="a"> The container ran out of memory</label>
+        <label><input type="radio" name="wlq3" value="b"> The node doesn't have enough CPU</label>
+        <label><input type="radio" name="wlq3" value="c"> The application inside the container crashed</label>
+        <label><input type="radio" name="wlq3" value="d"> The container image name is wrong or not accessible</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="a"
+         data-explanation="RollingUpdate replaces pods gradually — always keeping some running. Recreate kills all old pods first, causing a brief downtime window.">
+      <p>4. Your app cannot tolerate any downtime during updates. Which deployment strategy should you use?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="wlq4" value="a"> RollingUpdate</label>
+        <label><input type="radio" name="wlq4" value="b"> Recreate</label>
+        <label><input type="radio" name="wlq4" value="c"> BlueGreen</label>
+        <label><input type="radio" name="wlq4" value="d"> Canary</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="DaemonSet ensures exactly one Pod runs on every node (or every matching node). Perfect for node-level agents like log shippers and monitoring tools.">
+      <p>5. You want to run a log-shipping agent on <em>every node</em> in the cluster automatically. Which resource do you use?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="wlq5" value="a"> Deployment with replicas equal to node count</label>
+        <label><input type="radio" name="wlq5" value="b"> StatefulSet</label>
+        <label><input type="radio" name="wlq5" value="c"> DaemonSet</label>
+        <label><input type="radio" name="wlq5" value="d"> CronJob</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="selector.matchLabels must exactly match spec.template.metadata.labels. If they don't match, the ReplicaSet cannot identify which pods it owns and will error.">
+      <p>6. You apply a ReplicaSet and get an error immediately. Looking at the YAML, what is wrong?</p>
+      <pre class="quiz-code">spec:
+  selector:
+    matchLabels:
+      app: frontend
+  template:
+    metadata:
+      labels:
+        app: web        # ← different from selector!</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="wlq6" value="a"> replicas field is missing</label>
+        <label><input type="radio" name="wlq6" value="b"> selector.matchLabels does not match template.metadata.labels</label>
+        <label><input type="radio" name="wlq6" value="c"> apiVersion is wrong</label>
+        <label><input type="radio" name="wlq6" value="d"> The template is missing a containerPort</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="Jobs must use restartPolicy: Never or OnFailure. The default restartPolicy: Always is not allowed in Jobs because a Job is meant to complete, not keep restarting indefinitely.">
+      <p>7. You create a Job but it fails with a validation error. What is wrong with this spec?</p>
+      <pre class="quiz-code">spec:
+  template:
+    spec:
+      restartPolicy: Always    # ← is this valid for a Job?
+      containers:
+      - name: worker
+        image: busybox</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="wlq7" value="a"> Jobs do not support containers</label>
+        <label><input type="radio" name="wlq7" value="b"> The image busybox is not supported</label>
+        <label><input type="radio" name="wlq7" value="c"> completions field is missing</label>
+        <label><input type="radio" name="wlq7" value="d"> Jobs must use restartPolicy Never or OnFailure, not Always</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('wl-q1')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('wl-q1')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="wl-q1-score"></div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <!-- QUIZ 2 — Read the Command -->
+  <h2>🧠 Quiz — Part 2: Read the Command</h2>
+
+  <div class="quiz" data-quiz="wl-q2">
+    <h3>Deployments — Command Reading</h3>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="kubectl set image updates the container image in a live deployment, triggering a rolling update. deployment/web is the resource, web= is the container name, nginx:1.25 is the new image.">
+      <p>1. What does this command do?</p>
+      <pre class="quiz-code">kubectl set image deployment/web web=nginx:1.25</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="rq21" value="a"> Creates a new deployment called web with image nginx:1.25</label>
+        <label><input type="radio" name="rq21" value="b"> Replaces the web deployment YAML with a new one</label>
+        <label><input type="radio" name="rq21" value="c"> Updates the container image in the running deployment, triggering a rolling update</label>
+        <label><input type="radio" name="rq21" value="d"> Sets a label on the deployment called web=nginx:1.25</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="a"
+         data-explanation="kubectl rollout undo reverts the deployment to its previous ReplicaSet revision. The old ReplicaSet is scaled back up and the current one is scaled to 0.">
+      <p>2. After a bad deployment, you run this. What happens?</p>
+      <pre class="quiz-code">kubectl rollout undo deployment/web</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="rq22" value="a"> Reverts the deployment to the previous revision</label>
+        <label><input type="radio" name="rq22" value="b"> Deletes the deployment and recreates it</label>
+        <label><input type="radio" name="rq22" value="c"> Pauses the rollout so you can inspect it</label>
+        <label><input type="radio" name="rq22" value="d"> Undoes the last kubectl apply on any resource</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="kubectl rollout history shows all revisions of a deployment with their change-cause annotations. Essential before rolling back to a specific revision.">
+      <p>3. What information does this command give you?</p>
+      <pre class="quiz-code">kubectl rollout history deployment/web</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="rq23" value="a"> Shows all pods created by the web deployment</label>
+        <label><input type="radio" name="rq23" value="b"> Lists all past revisions of the deployment with change causes</label>
+        <label><input type="radio" name="rq23" value="c"> Shows the rollout configuration (maxSurge, maxUnavailable)</label>
+        <label><input type="radio" name="rq23" value="d"> Displays the git commit history of the app</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="kubectl scale deployment sets replicas to 0, which terminates all pods but keeps the Deployment object intact — useful for temporarily stopping an app without deleting it.">
+      <p>4. What is the effect of this command?</p>
+      <pre class="quiz-code">kubectl scale deployment web --replicas=0</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="rq24" value="a"> Deletes the web deployment permanently</label>
+        <label><input type="radio" name="rq24" value="b"> Pauses the deployment rollout</label>
+        <label><input type="radio" name="rq24" value="c"> Removes all labels from web pods</label>
+        <label><input type="radio" name="rq24" value="d"> Stops all pods of the deployment while keeping the Deployment object</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="a"
+         data-explanation="kubectl rollout undo --to-revision=2 rolls back to a specific numbered revision, not just the previous one. Use rollout history first to find the right revision number.">
+      <p>5. What does this command do differently from a standard rollback?</p>
+      <pre class="quiz-code">kubectl rollout undo deployment/web --to-revision=2</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="rq25" value="a"> Rolls back to revision 2 specifically, not just the previous revision</label>
+        <label><input type="radio" name="rq25" value="b"> Rolls back 2 revisions from the current one</label>
+        <label><input type="radio" name="rq25" value="c"> Rolls back only 2 pods at a time</label>
+        <label><input type="radio" name="rq25" value="d"> Same as standard rollback but with a 2 second delay</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('wl-q2')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('wl-q2')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="wl-q2-score"></div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <!-- QUIZ 3 — Write the Command -->
+  <h2>🧠 Quiz — Part 3: Write the Command</h2>
+
+  <div class="quiz" data-quiz="wl-q3">
+    <h3>Deployments — Command Writing</h3>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="kubectl create deployment is the correct imperative command for a Deployment. kubectl run creates a Pod, not a Deployment.">
+      <p>1. Create a Deployment named <code>frontend</code> with image <code>httpd:2.4</code> and 2 replicas. Which command?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="wq31" value="a"> kubectl run frontend --image=httpd:2.4 --replicas=2</label>
+        <label><input type="radio" name="wq31" value="b"> kubectl create deployment frontend --image=httpd:2.4 --replicas=2</label>
+        <label><input type="radio" name="wq31" value="c"> kubectl apply deployment frontend --image=httpd:2.4 --replicas=2</label>
+        <label><input type="radio" name="wq31" value="d"> kubectl create deploy frontend --image=httpd:2.4 --count=2</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="kubectl set image deployment/frontend httpd=httpd:2.5 — the format is deployment/NAME CONTAINER=IMAGE. The container name 'httpd' comes from the deployment spec.">
+      <p>2. Update the <code>frontend</code> deployment's container <code>httpd</code> to image <code>httpd:2.5</code>. Which command?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="wq32" value="a"> kubectl update deployment/frontend --image=httpd:2.5</label>
+        <label><input type="radio" name="wq32" value="b"> kubectl set image pod/frontend httpd=httpd:2.5</label>
+        <label><input type="radio" name="wq32" value="c"> kubectl set image deployment/frontend httpd=httpd:2.5</label>
+        <label><input type="radio" name="wq32" value="d"> kubectl patch deployment frontend image=httpd:2.5</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="kubectl rollout status watches the rollout and exits when done (or errors). It's the standard way to verify a rollout completed successfully.">
+      <p>3. After updating a deployment, you want to confirm the rollout completed successfully. Which command?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="wq33" value="a"> kubectl get deployment frontend --watch</label>
+        <label><input type="radio" name="wq33" value="b"> kubectl describe deployment frontend | grep rollout</label>
+        <label><input type="radio" name="wq33" value="c"> kubectl get pods -l app=frontend --watch</label>
+        <label><input type="radio" name="wq33" value="d"> kubectl rollout status deployment/frontend</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="a"
+         data-explanation="kubectl create cronjob with --schedule uses standard cron syntax: minute hour day month weekday. '*/5 * * * *' means every 5 minutes.">
+      <p>4. Create a CronJob named <code>cleanup</code> using image <code>busybox</code> that runs every 5 minutes. Which command?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="wq34" value="a"> kubectl create cronjob cleanup --image=busybox --schedule="*/5 * * * *" -- sh -c "echo clean"</label>
+        <label><input type="radio" name="wq34" value="b"> kubectl create job cleanup --image=busybox --interval=5m -- sh -c "echo clean"</label>
+        <label><input type="radio" name="wq34" value="c"> kubectl run cleanup --image=busybox --schedule="*/5 * * * *"</label>
+        <label><input type="radio" name="wq34" value="d"> kubectl create cronjob cleanup --image=busybox --every=5m -- sh -c "echo clean"</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="kubectl get rs shows all ReplicaSets. After a rolling update you'll see two: the old one (DESIRED=0) and the new one (DESIRED=N). This confirms the update happened.">
+      <p>5. After updating a deployment, you want to confirm a new ReplicaSet was created and the old one scaled to zero. Which command?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="wq35" value="a"> kubectl get deployments --show-history</label>
+        <label><input type="radio" name="wq35" value="b"> kubectl get rs</label>
+        <label><input type="radio" name="wq35" value="c"> kubectl describe deployment frontend | grep ReplicaSet</label>
+        <label><input type="radio" name="wq35" value="d"> kubectl rollout history deployment/frontend --verbose</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="kubectl delete pod with --force --grace-period=0 immediately terminates a stuck pod. The Deployment will automatically create a replacement pod.">
+      <p>6. One pod in your deployment is stuck in <code>Terminating</code> for 10 minutes. How do you force remove it?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="wq36" value="a"> kubectl delete deployment web --cascade=false</label>
+        <label><input type="radio" name="wq36" value="b"> kubectl restart pod web-abc123</label>
+        <label><input type="radio" name="wq36" value="c"> kubectl delete pod web-abc123 --force --grace-period=0</label>
+        <label><input type="radio" name="wq36" value="d"> kubectl patch pod web-abc123 -p '{"status":{"phase":"Succeeded"}}'</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('wl-q3')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('wl-q3')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="wl-q3-score"></div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>📖 Primary Source</h2>
+  <p>
+    Official docs — open during the exam:
+    <a href="https://kubernetes.io/docs/concepts/workloads/controllers/deployment/" target="_blank">
+      kubernetes.io — Deployments
+    </a> &nbsp;|&nbsp;
+    <a href="https://kubernetes.io/docs/concepts/workloads/pods/" target="_blank">
+      kubernetes.io — Pods
+    </a>
+  </p>
+
+  <div class="callout callout-tip">
+    <strong>💬 Ask your teacher!</strong>
+    Want to go deeper on StatefulSets, resource limits, or init containers?
+    Ask a follow-up and your AI teacher will explain with examples!
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <nav class="lesson-nav">
+    <a href="0002-kubectl-basics.html">← Lesson 2: kubectl Basics</a>
+    <a href="0004-services-networking.html">Lesson 4: Services &amp; Networking →</a>
+  </nav>
+
+</div>
+</body>
+</html>

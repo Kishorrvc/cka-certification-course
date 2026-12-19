@@ -1,0 +1,954 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 4 — Services & Networking | CKA Course</title>
+  <link rel="stylesheet" href="../assets/style.css">
+  <script src="../assets/quiz.js" defer></script>
+</head>
+<body>
+<div class="page">
+
+  <!-- ── Header ── -->
+  <header class="lesson-header">
+    <div class="breadcrumb">
+      <a href="../index.html">⎈ CKA Course</a> › Services &amp; Networking
+    </div>
+    <h1>Services &amp; Networking</h1>
+    <div class="meta">
+      <span>📘 Lesson 4 of 10</span>
+      <span>⏱ ~45 min</span>
+      <span>🎯 Domain 3: Services &amp; Networking <span class="exam-weight">20%</span></span>
+    </div>
+  </header>
+
+  <div class="progress-bar"><div class="progress-bar-fill" style="width:40%"></div></div>
+
+  <div class="callout callout-info">
+    <strong>🎯 Lesson Goal</strong>
+    Understand how Pods talk to each other and to the outside world. You will master
+    all Service types, DNS resolution, Ingress, and Network Policies — covering
+    every networking topic tested in the CKA exam.
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>1. The Problem — Pods Are Ephemeral</h2>
+
+  <p>
+    Pods are temporary. When a Pod dies and is recreated by a Deployment,
+    it gets a <strong>new IP address</strong>. You can never rely on a Pod IP directly.
+  </p>
+
+  <pre><code># Pod IPs change every time a pod is recreated!
+kubectl get pods -o wide
+# NAME                  IP
+# web-7d9f-abc   10.244.1.4   ← dies
+# web-7d9f-xyz   10.244.1.9   ← new pod, new IP ❌
+
+# How does the frontend always find the backend?
+# Answer: Services — a stable virtual IP in front of Pods</code></pre>
+
+  <pre><code>┌────────────────────────────────────────────────┐
+│                                                │
+│  Frontend Pod ──► Service (stable IP:port)     │
+│                       │                        │
+│               ┌───────┼───────┐                │
+│               ▼       ▼       ▼                │
+│            Pod 1   Pod 2   Pod 3  (backends)   │
+│         (10.1.1)  (10.1.2) (10.1.3)           │
+│                                                │
+│  Pods come and go — Service IP never changes   │
+└────────────────────────────────────────────────┘</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>2. How a Service Finds Pods — Label Selectors</h2>
+
+  <p>
+    A Service uses <strong>label selectors</strong> — the same mechanism as ReplicaSets —
+    to find which Pods to send traffic to. Any Pod with matching labels becomes
+    a backend automatically.
+  </p>
+
+  <pre><code># Deployment creates pods with label app=web
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+spec:
+  template:
+    metadata:
+      labels:
+        app: web        # ← pods get this label
+    spec:
+      containers:
+      - name: web
+        image: nginx:1.21
+        ports:
+        - containerPort: 80</code></pre>
+
+  <pre><code># Service selects pods with app=web
+apiVersion: v1
+kind: Service
+metadata:
+  name: web-svc
+spec:
+  selector:
+    app: web            # ← match pods with this label
+  ports:
+  - port: 80            # Service port (what clients connect to)
+    targetPort: 80      # Pod port (where container listens)
+  type: ClusterIP       # default type</code></pre>
+
+  <pre><code># Verify — see which pod IPs the service routes to
+kubectl get endpoints web-svc
+# NAME      ENDPOINTS
+# web-svc   10.244.1.4:80, 10.244.1.5:80, 10.244.1.6:80</code></pre>
+
+  <div class="callout callout-tip">
+    <strong>💡 Endpoints Object</strong>
+    Every Service automatically gets a matching <strong>Endpoints</strong> object
+    listing the IPs of all matching Pods. If <code>kubectl get endpoints &lt;svc&gt;</code>
+    shows <code>&lt;none&gt;</code>, your selector labels don't match any Pod — most common
+    Service bug!
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>3. Service Types — The Four Types</h2>
+
+  <table>
+    <thead><tr><th>Type</th><th>Accessible From</th><th>Use Case</th></tr></thead>
+    <tbody>
+      <tr><td><code>ClusterIP</code></td><td>Inside cluster only</td><td>Internal service-to-service communication</td></tr>
+      <tr><td><code>NodePort</code></td><td>Outside cluster via node IP + port</td><td>Dev/test, bare-metal</td></tr>
+      <tr><td><code>LoadBalancer</code></td><td>Outside via cloud load balancer</td><td>Production on AWS/GCP/Azure</td></tr>
+      <tr><td><code>ExternalName</code></td><td>DNS alias to external service</td><td>Point to external DB/API by name</td></tr>
+    </tbody>
+  </table>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>4. ClusterIP — Internal Only (Default)</h2>
+
+  <p>
+    Gets a <strong>virtual IP reachable only inside the cluster</strong>.
+    Every Service is ClusterIP unless you specify otherwise.
+  </p>
+
+  <pre><code># Imperative
+kubectl expose deployment web --port=80 --target-port=80
+
+# Or with dry-run
+kubectl expose deployment web --port=80 --target-port=80 \
+  --dry-run=client -o yaml > svc.yaml</code></pre>
+
+  <pre><code># clusterip-svc.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: web-svc
+spec:
+  type: ClusterIP       # default — can omit
+  selector:
+    app: web
+  ports:
+  - port: 80            # Service virtual port
+    targetPort: 80      # Pod container port
+    protocol: TCP</code></pre>
+
+  <pre><code>kubectl apply -f clusterip-svc.yaml
+
+kubectl get svc web-svc
+# NAME      TYPE        CLUSTER-IP     PORT(S)   AGE
+# web-svc   ClusterIP   10.96.45.123   80/TCP    5s
+
+# Test from inside the cluster
+kubectl run test --image=busybox --rm -it --restart=Never \
+  -- wget -qO- http://10.96.45.123:80
+
+# Or by DNS name (better!)
+kubectl run test --image=busybox --rm -it --restart=Never \
+  -- wget -qO- http://web-svc.default.svc.cluster.local</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>5. NodePort — External Access via Node</h2>
+
+  <p>
+    Opens a <strong>static port on every node</strong> (30000–32767).
+    Traffic to <code>NodeIP:NodePort</code> gets forwarded to the Service.
+  </p>
+
+  <pre><code>                  NodePort: 30080
+┌──────────────────────────────────────────┐
+│  Node 1 (192.168.1.10)  :30080           │
+│  Node 2 (192.168.1.11)  :30080  ◄── external traffic
+│  Node 3 (192.168.1.12)  :30080           │
+│                │                         │
+│         Service (ClusterIP:80)           │
+│                │                         │
+│         Pod1  Pod2  Pod3                 │
+└──────────────────────────────────────────┘</code></pre>
+
+  <pre><code># nodeport-svc.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: web-nodeport
+spec:
+  type: NodePort
+  selector:
+    app: web
+  ports:
+  - port: 80            # ClusterIP port (internal)
+    targetPort: 80      # Pod port
+    nodePort: 30080     # external port on node (30000-32767)
+                        # omit to let K8s auto-assign</code></pre>
+
+  <pre><code>kubectl apply -f nodeport-svc.yaml
+
+kubectl get svc web-nodeport
+# NAME           TYPE       CLUSTER-IP    EXTERNAL-IP  PORT(S)
+# web-nodeport   NodePort   10.96.1.200   &lt;none&gt;       80:30080/TCP
+
+# Access from outside
+curl http://192.168.1.10:30080    # any node IP works!</code></pre>
+
+  <div class="callout callout-warn">
+    <strong>⚠️ NodePort Range</strong>
+    NodePort must be between <strong>30000–32767</strong>. Outside this range = validation error.
+    If you omit <code>nodePort</code>, Kubernetes auto-assigns one in this range.
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>6. LoadBalancer — Cloud External Access</h2>
+
+  <p>
+    Extends NodePort — additionally provisions a <strong>cloud load balancer</strong>
+    (AWS ELB, GCP LB, Azure LB) with a public IP automatically.
+  </p>
+
+  <pre><code># loadbalancer-svc.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: web-lb
+spec:
+  type: LoadBalancer
+  selector:
+    app: web
+  ports:
+  - port: 80
+    targetPort: 80</code></pre>
+
+  <pre><code>kubectl get svc web-lb
+# NAME     TYPE           CLUSTER-IP    EXTERNAL-IP      PORT(S)
+# web-lb   LoadBalancer   10.96.5.100   34.120.45.67     80:31245/TCP
+#                                       ↑
+#                                  Cloud public IP — DNS this!</code></pre>
+
+  <div class="callout callout-tip">
+    <strong>💡 On-prem / Kind / Minikube</strong>
+    LoadBalancer shows <code>EXTERNAL-IP: &lt;pending&gt;</code> forever without a
+    cloud provider or MetalLB. In the exam (which uses kubeadm clusters),
+    use <strong>NodePort</strong> for external access instead.
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>7. ExternalName — DNS Alias</h2>
+
+  <p>
+    Maps a Service name to an <strong>external DNS name</strong>.
+    No proxying — just a CNAME in CoreDNS.
+  </p>
+
+  <pre><code># externalname-svc.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: prod-database
+  namespace: default
+spec:
+  type: ExternalName
+  externalName: db.company.com   # external DNS name</code></pre>
+
+  <pre><code># Pods can now reach external DB using the Service name
+# instead of hardcoding the external hostname
+
+# Inside any pod:
+# curl http://prod-database → resolves to db.company.com</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>8. DNS — How Services Are Discovered</h2>
+
+  <p>
+    <strong>CoreDNS</strong> runs in <code>kube-system</code> and automatically
+    creates DNS records for every Service. Pods resolve Services by name — no IPs needed.
+  </p>
+
+  <h3>DNS Name Format</h3>
+  <pre><code># Full DNS name for a Service:
+&lt;service-name&gt;.&lt;namespace&gt;.svc.cluster.local
+
+# Examples:
+web-svc.default.svc.cluster.local
+api-svc.backend.svc.cluster.local
+db-svc.production.svc.cluster.local</code></pre>
+
+  <h3>Short Names — Within the Same Namespace</h3>
+  <pre><code># From a pod in the SAME namespace — these all work:
+http://web-svc                            # shortest
+http://web-svc.default                   # with namespace
+http://web-svc.default.svc               # with svc
+http://web-svc.default.svc.cluster.local # fully qualified
+
+# From a pod in a DIFFERENT namespace — must include namespace:
+http://web-svc.default.svc.cluster.local
+# or at minimum:
+http://web-svc.default</code></pre>
+
+  <h3>Check DNS from Inside a Pod</h3>
+  <pre><code># Spin up a debug pod and test DNS
+kubectl run dns-test --image=busybox --rm -it --restart=Never \
+  -- nslookup web-svc.default.svc.cluster.local
+
+# Output:
+# Server:    10.96.0.10          ← CoreDNS ClusterIP
+# Address:   10.96.0.10:53
+# Name:      web-svc.default.svc.cluster.local
+# Address:   10.96.45.123        ← Service ClusterIP
+
+# Check /etc/resolv.conf in a pod
+kubectl exec nginx -- cat /etc/resolv.conf
+# nameserver 10.96.0.10          ← CoreDNS
+# search default.svc.cluster.local svc.cluster.local cluster.local</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>9. Port Terminology — port vs targetPort vs nodePort</h2>
+
+  <p>This trips up most people. Here's a clear breakdown:</p>
+
+  <pre><code>spec:
+  ports:
+  - port: 80          # 1️⃣ SERVICE port — what clients inside cluster use
+    targetPort: 8080  # 2️⃣ POD port    — what the container actually listens on
+    nodePort: 30080   # 3️⃣ NODE port   — what external clients use (NodePort only)</code></pre>
+
+  <pre><code>Traffic flow:
+
+External client
+  → NodeIP:30080           (nodePort)
+    → Service ClusterIP:80 (port)
+      → Pod:8080           (targetPort)</code></pre>
+
+  <table>
+    <thead><tr><th>Field</th><th>Who uses it</th><th>Range</th></tr></thead>
+    <tbody>
+      <tr><td><code>port</code></td><td>Other Pods inside the cluster</td><td>Any valid port</td></tr>
+      <tr><td><code>targetPort</code></td><td>The container inside the Pod</td><td>Must match containerPort</td></tr>
+      <tr><td><code>nodePort</code></td><td>External clients via node IP</td><td>30000–32767</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout callout-tip">
+    <strong>💡 targetPort as a Name</strong>
+    You can name the port in the Pod spec and reference it by name in the Service —
+    this way if the port number changes, you only update the Pod spec:
+    <pre style="margin-top:0.5rem"><code>  # In Pod spec:
+  ports:
+  - name: http
+    containerPort: 8080
+
+  # In Service spec:
+  ports:
+  - port: 80
+    targetPort: http    # ← references the name, not the number</code></pre>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>10. Ingress — HTTP Routing at Layer 7</h2>
+
+  <p>
+    An <strong>Ingress</strong> is an API object that manages external HTTP/HTTPS
+    access to Services. Unlike NodePort/LoadBalancer (Layer 4 — TCP),
+    Ingress works at <strong>Layer 7 — HTTP</strong> and can route based on:
+  </p>
+  <ul>
+    <li><strong>Host</strong> — <code>api.myapp.com</code> vs <code>web.myapp.com</code></li>
+    <li><strong>Path</strong> — <code>/api</code> vs <code>/web</code> vs <code>/admin</code></li>
+  </ul>
+
+  <pre><code>                   Ingress Controller
+                        │
+         ┌──────────────┼──────────────┐
+         ▼              ▼              ▼
+  /api → api-svc   /web → web-svc  /admin → admin-svc
+  (backend pods)   (frontend pods) (admin pods)</code></pre>
+
+  <div class="callout callout-warn">
+    <strong>⚠️ Ingress Controller Required</strong>
+    An Ingress object alone does nothing. You need an
+    <strong>Ingress Controller</strong> (nginx, traefik, haproxy) installed in the cluster
+    to actually process Ingress rules. The exam cluster usually has nginx ingress controller.
+  </div>
+
+  <h3>Path-Based Routing</h3>
+  <pre><code># ingress-path.yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: app-ingress
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+spec:
+  ingressClassName: nginx          # which ingress controller to use
+  rules:
+  - http:
+      paths:
+      - path: /web
+        pathType: Prefix
+        backend:
+          service:
+            name: web-svc          # Service to route to
+            port:
+              number: 80
+      - path: /api
+        pathType: Prefix
+        backend:
+          service:
+            name: api-svc
+            port:
+              number: 80</code></pre>
+
+  <h3>Host-Based Routing</h3>
+  <pre><code># ingress-host.yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: host-ingress
+spec:
+  ingressClassName: nginx
+  rules:
+  - host: web.myapp.com            # route traffic for this hostname
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: web-svc
+            port:
+              number: 80
+  - host: api.myapp.com            # different hostname → different service
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: api-svc
+            port:
+              number: 80</code></pre>
+
+  <h3>TLS / HTTPS</h3>
+  <pre><code># Add TLS to Ingress
+spec:
+  tls:
+  - hosts:
+    - web.myapp.com
+    secretName: web-tls-secret     # Secret with tls.crt and tls.key
+  rules:
+  - host: web.myapp.com
+    ...</code></pre>
+
+  <pre><code># Verify Ingress
+kubectl get ingress
+# NAME          CLASS   HOSTS           ADDRESS        PORTS
+# app-ingress   nginx   web.myapp.com   192.168.1.10   80, 443
+
+kubectl describe ingress app-ingress</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>11. Network Policies — Firewall Rules for Pods</h2>
+
+  <p>
+    By default, all Pods in a cluster can talk to all other Pods freely.
+    <strong>NetworkPolicy</strong> lets you restrict traffic — like a firewall
+    at the Pod level.
+  </p>
+
+  <pre><code># Default behaviour (no NetworkPolicy):
+Pod A → Pod B ✅ allowed
+Pod B → Pod A ✅ allowed
+Any pod → Any pod ✅ allowed</code></pre>
+
+  <h3>Key Concepts</h3>
+  <ul>
+    <li><strong>podSelector</strong> — which Pods this policy applies TO</li>
+    <li><strong>ingress rules</strong> — who can send traffic IN to selected Pods</li>
+    <li><strong>egress rules</strong> — where selected Pods can send traffic OUT</li>
+    <li><strong>namespaceSelector</strong> — allow traffic from specific namespaces</li>
+    <li><strong>ipBlock</strong> — allow/deny specific IP ranges (CIDR)</li>
+  </ul>
+
+  <div class="callout callout-danger">
+    <strong>⚠️ Default Deny Behaviour</strong>
+    When a NetworkPolicy selects a Pod, <strong>all traffic not explicitly allowed
+    is denied</strong>. This is opt-in — Pods with no NetworkPolicy are wide open.
+  </div>
+
+  <h3>Example 1 — Deny All Ingress to a Namespace</h3>
+  <pre><code># deny-all.yaml — no ingress allowed to any pod in this namespace
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-all-ingress
+  namespace: production
+spec:
+  podSelector: {}       # {} = select ALL pods in namespace
+  policyTypes:
+  - Ingress             # apply to incoming traffic
+                        # no ingress rules = deny everything</code></pre>
+
+  <h3>Example 2 — Allow Only Frontend to Access Backend</h3>
+  <pre><code># allow-frontend.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-frontend
+  namespace: default
+spec:
+  podSelector:
+    matchLabels:
+      app: backend        # this policy applies TO backend pods
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: frontend   # ONLY allow traffic FROM frontend pods
+    ports:
+    - protocol: TCP
+      port: 8080</code></pre>
+
+  <h3>Example 3 — Allow from Specific Namespace</h3>
+  <pre><code># allow-from-monitoring.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-monitoring
+spec:
+  podSelector:
+    matchLabels:
+      app: web
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          purpose: monitoring     # allow from namespace with this label
+    - podSelector:
+        matchLabels:
+          app: prometheus</code></pre>
+
+  <h3>Example 4 — Restrict Egress (Outgoing)</h3>
+  <pre><code># restrict-egress.yaml — backend can only talk to database
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: backend-egress
+spec:
+  podSelector:
+    matchLabels:
+      app: backend
+  policyTypes:
+  - Egress
+  egress:
+  - to:
+    - podSelector:
+        matchLabels:
+          app: database
+    ports:
+    - protocol: TCP
+      port: 5432
+  - to:                           # also allow DNS
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+    ports:
+    - protocol: UDP
+      port: 53</code></pre>
+
+  <div class="callout callout-warn">
+    <strong>⚠️ Always Allow DNS in Egress Policies!</strong>
+    If you restrict egress, pods lose DNS resolution unless you explicitly
+    allow UDP port 53 to kube-system. Forgetting this breaks all service discovery!
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>12. Exam-Style Full Workflow</h2>
+
+  <p>
+    <strong>Task:</strong> Deploy an app with a ClusterIP Service internally,
+    expose it externally via NodePort, and restrict access so only the
+    <code>frontend</code> namespace can reach it.
+  </p>
+
+  <pre><code># Step 1 — Deployment
+kubectl create deployment backend \
+  --image=myapp:1.0 \
+  --replicas=2 \
+  -n production \
+  --dry-run=client -o yaml > backend.yaml
+kubectl apply -f backend.yaml
+
+# Step 2 — ClusterIP Service (internal)
+kubectl expose deployment backend \
+  --port=8080 \
+  --target-port=8080 \
+  -n production \
+  --dry-run=client -o yaml > backend-svc.yaml
+kubectl apply -f backend-svc.yaml
+
+# Step 3 — Verify endpoints are populated
+kubectl get endpoints backend -n production
+# backend   10.244.1.4:8080,10.244.1.5:8080
+
+# Step 4 — NodePort for external access
+kubectl expose deployment backend \
+  --type=NodePort \
+  --port=8080 \
+  --target-port=8080 \
+  --name=backend-nodeport \
+  -n production \
+  --dry-run=client -o yaml > backend-np.yaml
+kubectl apply -f backend-np.yaml
+
+# Step 5 — NetworkPolicy: only frontend namespace can reach backend
+cat &lt;&lt;EOF | kubectl apply -f -
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-frontend-only
+  namespace: production
+spec:
+  podSelector:
+    matchLabels:
+      app: backend
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          name: frontend
+EOF
+
+# Step 6 — Test DNS from a frontend pod
+kubectl run test --image=busybox --rm -it --restart=Never \
+  -n frontend \
+  -- wget -qO- http://backend.production.svc.cluster.local:8080</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <!-- QUIZ 1 — Concepts -->
+  <h2>🧠 Quiz — Part 1: Concepts</h2>
+
+  <div class="quiz" data-quiz="net-q1">
+    <h3>Services &amp; Networking — Concepts</h3>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="A Service uses label selectors to identify backend Pods. The Endpoints object lists all matching Pod IPs. If Endpoints shows 'none', selectors don't match any Pod.">
+      <p>1. How does a Service know which Pods to send traffic to?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="nq1" value="a"> By the Pod name matching the Service name</label>
+        <label><input type="radio" name="nq1" value="b"> By the namespace the Pods are in</label>
+        <label><input type="radio" name="nq1" value="c"> By matching label selectors on the Pods</label>
+        <label><input type="radio" name="nq1" value="d"> By the containerPort declared in the Pod spec</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="ClusterIP is only reachable from inside the cluster. NodePort opens a port on every node for external access. LoadBalancer provisions a cloud LB with a public IP.">
+      <p>2. You want to access a Service from outside the cluster on a bare-metal server (no cloud provider). Which Service type do you use?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="nq2" value="a"> ClusterIP</label>
+        <label><input type="radio" name="nq2" value="b"> NodePort</label>
+        <label><input type="radio" name="nq2" value="c"> LoadBalancer</label>
+        <label><input type="radio" name="nq2" value="d"> ExternalName</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="The full DNS format is service-name.namespace.svc.cluster.local. Within the same namespace you can use just the service name. Across namespaces you must include the namespace.">
+      <p>3. A Pod in namespace <code>frontend</code> wants to reach Service <code>api-svc</code> in namespace <code>backend</code>. Which DNS name works?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="nq3" value="a"> api-svc</label>
+        <label><input type="radio" name="nq3" value="b"> api-svc.svc.cluster.local</label>
+        <label><input type="radio" name="nq3" value="c"> api-svc.frontend.svc.cluster.local</label>
+        <label><input type="radio" name="nq3" value="d"> api-svc.backend.svc.cluster.local</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="a"
+         data-explanation="Endpoints object (auto-created for every Service) lists the Pod IPs and ports that match the Service selector. Empty endpoints = selector mismatch — most common Service bug.">
+      <p>4. You create a Service but traffic never reaches the Pods. Which command helps diagnose if the selector is matching correctly?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="nq4" value="a"> kubectl get endpoints web-svc</label>
+        <label><input type="radio" name="nq4" value="b"> kubectl logs svc/web-svc</label>
+        <label><input type="radio" name="nq4" value="c"> kubectl describe pod --selector=app=web</label>
+        <label><input type="radio" name="nq4" value="d"> kubectl get svc web-svc -o wide</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="Ingress works at Layer 7 (HTTP) and can route based on hostname and URL path. Services (NodePort/LoadBalancer) work at Layer 4 (TCP) with no HTTP awareness.">
+      <p>5. What advantage does Ingress have over a NodePort Service?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="nq5" value="a"> Ingress is faster than NodePort</label>
+        <label><input type="radio" name="nq5" value="b"> Ingress works without an Ingress Controller</label>
+        <label><input type="radio" name="nq5" value="c"> Ingress can route HTTP traffic by hostname and path to multiple Services</label>
+        <label><input type="radio" name="nq5" value="d"> Ingress creates a cloud load balancer automatically</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="When a NetworkPolicy selects a Pod, ALL traffic not explicitly allowed is denied. A podSelector: {} with no ingress rules = deny all ingress to all pods in that namespace.">
+      <p>6. You apply a NetworkPolicy with <code>podSelector: {}</code> and <code>policyTypes: [Ingress]</code> but no ingress rules. What is the effect?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="nq6" value="a"> All ingress traffic is allowed (empty rules = permissive)</label>
+        <label><input type="radio" name="nq6" value="b"> All ingress traffic to all pods in that namespace is denied</label>
+        <label><input type="radio" name="nq6" value="c"> The policy has no effect until rules are added</label>
+        <label><input type="radio" name="nq6" value="d"> Only egress traffic is affected</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="NodePort range is 30000-32767. Outside this range Kubernetes will reject the Service with a validation error. If omitted, K8s auto-assigns a port within the range.">
+      <p>7. You try to create a NodePort Service with <code>nodePort: 8080</code> and get an error. Why?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="nq7" value="a"> Port 8080 is reserved for kube-apiserver</label>
+        <label><input type="radio" name="nq7" value="b"> NodePort requires a cloud provider to allocate ports</label>
+        <label><input type="radio" name="nq7" value="c"> You must use the same port as the container</label>
+        <label><input type="radio" name="nq7" value="d"> NodePort must be in the range 30000–32767, and 8080 is outside it</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('net-q1')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('net-q1')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="net-q1-score"></div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <!-- QUIZ 2 — Read the YAML/Command -->
+  <h2>🧠 Quiz — Part 2: Read the YAML</h2>
+
+  <div class="quiz" data-quiz="net-q2">
+    <h3>Services — YAML Reading</h3>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="port: 80 is what clients inside the cluster connect to. targetPort: 3000 is where the container actually listens. Traffic goes: client→:80→Service→:3000→Pod.">
+      <p>1. A client Pod connects to this Service on port 80. Which port does the container inside the Pod actually receive traffic on?</p>
+      <pre class="quiz-code">spec:
+  type: ClusterIP
+  selector:
+    app: api
+  ports:
+  - port: 80
+    targetPort: 3000</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="nrq1" value="a"> Port 80</label>
+        <label><input type="radio" name="nrq1" value="b"> Port 3000</label>
+        <label><input type="radio" name="nrq1" value="c"> Port 443</label>
+        <label><input type="radio" name="nrq1" value="d"> A random port assigned by Kubernetes</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="This is a NodePort Service. External clients connect to any node IP on port 31000. The Service routes it internally on port 80, then to the Pod on port 80.">
+      <p>2. How do external users access this Service?</p>
+      <pre class="quiz-code">apiVersion: v1
+kind: Service
+metadata:
+  name: web
+spec:
+  type: NodePort
+  selector:
+    app: web
+  ports:
+  - port: 80
+    targetPort: 80
+    nodePort: 31000</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="nrq2" value="a"> http://web.default.svc.cluster.local:80</label>
+        <label><input type="radio" name="nrq2" value="b"> http://&lt;cluster-ip&gt;:80 from their laptop</label>
+        <label><input type="radio" name="nrq2" value="c"> http://&lt;any-node-ip&gt;:31000 from outside the cluster</label>
+        <label><input type="radio" name="nrq2" value="d"> http://web:31000 from inside the cluster</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="a"
+         data-explanation="This NetworkPolicy selects pods with app=backend and only allows ingress from pods with app=frontend on port 8080. All other ingress is denied.">
+      <p>3. What does this NetworkPolicy allow?</p>
+      <pre class="quiz-code">spec:
+  podSelector:
+    matchLabels:
+      app: backend
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: frontend
+    ports:
+    - port: 8080</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="nrq3" value="a"> Only frontend pods can reach backend pods on port 8080</label>
+        <label><input type="radio" name="nrq3" value="b"> Backend pods can reach frontend pods on port 8080</label>
+        <label><input type="radio" name="nrq3" value="c"> All pods can reach backend on port 8080</label>
+        <label><input type="radio" name="nrq3" value="d"> Frontend pods are blocked from reaching backend</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="This Ingress routes /api path to api-svc:80 and /web path to web-svc:80. Both are path-based routing rules under the same host (no host specified = any host).">
+      <p>4. What does this Ingress do?</p>
+      <pre class="quiz-code">spec:
+  rules:
+  - http:
+      paths:
+      - path: /api
+        pathType: Prefix
+        backend:
+          service:
+            name: api-svc
+            port:
+              number: 80
+      - path: /web
+        pathType: Prefix
+        backend:
+          service:
+            name: web-svc
+            port:
+              number: 80</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="nrq4" value="a"> Creates two Services named api-svc and web-svc</label>
+        <label><input type="radio" name="nrq4" value="b"> Routes traffic based on hostname to two services</label>
+        <label><input type="radio" name="nrq4" value="c"> Exposes both services on port 80 with equal weight</label>
+        <label><input type="radio" name="nrq4" value="d"> Routes /api requests to api-svc and /web requests to web-svc</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('net-q2')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('net-q2')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="net-q2-score"></div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <!-- QUIZ 3 — Write the Command -->
+  <h2>🧠 Quiz — Part 3: Write the Command</h2>
+
+  <div class="quiz" data-quiz="net-q3">
+    <h3>Services — Command Writing</h3>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="kubectl expose deployment creates a Service for a Deployment. --type=NodePort --port=80 --target-port=80. Without --type it defaults to ClusterIP.">
+      <p>1. Expose deployment <code>web</code> as a NodePort Service on port 80, targeting container port 80. Which command?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="nwq1" value="a"> kubectl create service nodeport web --port=80 --target-port=80</label>
+        <label><input type="radio" name="nwq1" value="b"> kubectl expose deployment web --type=NodePort --port=80 --target-port=80</label>
+        <label><input type="radio" name="nwq1" value="c"> kubectl expose pod web --type=NodePort --port=80</label>
+        <label><input type="radio" name="nwq1" value="d"> kubectl create nodeport web --deployment=web --port=80</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="kubectl get endpoints (or ep) shows the Pod IPs behind a Service. Empty endpoints means the selector matches no Pods — the most common Service debugging step.">
+      <p>2. A Service is created but pods are not receiving traffic. Which command checks if the Service is pointing to the right Pods?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="nwq2" value="a"> kubectl describe svc web --show-pods</label>
+        <label><input type="radio" name="nwq2" value="b"> kubectl get svc web -o wide</label>
+        <label><input type="radio" name="nwq2" value="c"> kubectl get endpoints web</label>
+        <label><input type="radio" name="nwq2" value="d"> kubectl logs svc/web</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="a"
+         data-explanation="kubectl run with busybox --rm -it --restart=Never is the standard pattern for a one-off debug pod. nslookup tests DNS, wget/curl tests HTTP connectivity.">
+      <p>3. You want to test if Service <code>api-svc</code> in namespace <code>backend</code> is reachable via DNS from a temporary pod. Which command?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="nwq3" value="a"> kubectl run test --image=busybox --rm -it --restart=Never -- nslookup api-svc.backend.svc.cluster.local</label>
+        <label><input type="radio" name="nwq3" value="b"> kubectl exec dns-test -- nslookup api-svc.backend</label>
+        <label><input type="radio" name="nwq3" value="c"> kubectl debug svc/api-svc -n backend --dns</label>
+        <label><input type="radio" name="nwq3" value="d"> kubectl run test --image=busybox -- dig api-svc.backend</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="kubectl create ingress uses --rule format: host/path=service:port. This is the imperative way to create basic Ingress without writing YAML.">
+      <p>4. Create an Ingress named <code>app-ingress</code> that routes <code>/api</code> to service <code>api-svc</code> on port 80. Which command generates the YAML?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="nwq4" value="a"> kubectl expose ingress app-ingress --path=/api --service=api-svc --port=80 --dry-run=client -o yaml</label>
+        <label><input type="radio" name="nwq4" value="b"> kubectl create ingress app-ingress --backend=api-svc:80 --path=/api --dry-run=client -o yaml</label>
+        <label><input type="radio" name="nwq4" value="c"> kubectl run ingress app-ingress --rule="/api=api-svc:80" --dry-run=client -o yaml</label>
+        <label><input type="radio" name="nwq4" value="d"> kubectl create ingress app-ingress --rule="/api=api-svc:80" --dry-run=client -o yaml</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="CoreDNS runs in kube-system namespace. kubectl get pods -n kube-system shows its status. If CoreDNS pods are not running, all DNS-based service discovery fails.">
+      <p>5. DNS resolution is broken cluster-wide. Which command checks if CoreDNS is running?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="nwq5" value="a"> kubectl get dns --all-namespaces</label>
+        <label><input type="radio" name="nwq5" value="b"> kubectl get pods -n kube-system -l k8s-app=kube-dns</label>
+        <label><input type="radio" name="nwq5" value="c"> kubectl describe dns coredns</label>
+        <label><input type="radio" name="nwq5" value="d"> kubectl get configmap coredns -n default</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('net-q3')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('net-q3')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="net-q3-score"></div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>📖 Primary Source</h2>
+  <p>
+    <a href="https://kubernetes.io/docs/concepts/services-networking/service/" target="_blank">kubernetes.io — Services</a>
+    &nbsp;|&nbsp;
+    <a href="https://kubernetes.io/docs/concepts/services-networking/ingress/" target="_blank">kubernetes.io — Ingress</a>
+    &nbsp;|&nbsp;
+    <a href="https://kubernetes.io/docs/concepts/services-networking/network-policies/" target="_blank">kubernetes.io — Network Policies</a>
+  </p>
+
+  <div class="callout callout-tip">
+    <strong>💬 Ask your teacher!</strong>
+    Want deeper examples on NetworkPolicy combinations, Ingress TLS setup,
+    or Service troubleshooting flows? Ask a follow-up!
+  </div>
+
+  <!-- Nav -->
+  <nav class="lesson-nav">
+    <a href="0003-pods-deployments-replicasets.html">← Lesson 3: Pods &amp; Deployments</a>
+    <a href="0005-rbac.html">Lesson 5: RBAC →</a>
+  </nav>
+
+</div>
+</body>
+</html>

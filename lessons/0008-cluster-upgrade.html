@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 8 — Cluster Upgrade | CKA Course</title>
+  <link rel="stylesheet" href="../assets/style.css">
+  <script src="../assets/quiz.js" defer></script>
+</head>
+<body>
+<div class="page">
+
+  <!-- ── Header ── -->
+  <header class="lesson-header">
+    <div class="breadcrumb">
+      <a href="../index.html">⎈ CKA Course</a> › Cluster Architecture
+    </div>
+    <h1>Cluster Upgrade with kubeadm</h1>
+    <div class="meta">
+      <span>📘 Lesson 8 of 10</span>
+      <span>⏱ ~40 min</span>
+      <span>🎯 Domain 1: Cluster Architecture <span class="exam-weight">25%</span></span>
+    </div>
+  </header>
+
+  <div class="progress-bar"><div class="progress-bar-fill" style="width:80%"></div></div>
+
+  <div class="callout callout-info">
+    <strong>🎯 Lesson Goal</strong>
+    Upgrade a Kubernetes cluster using kubeadm — a guaranteed CKA exam task.
+    You will upgrade the control plane first, then each worker node, following
+    the exact sequence that keeps the cluster available throughout.
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>1. Why Upgrade Order Matters</h2>
+
+  <p>
+    Kubernetes components must be upgraded in a <strong>strict order</strong>.
+    Skipping or reversing the order breaks the cluster.
+  </p>
+
+  <pre><code>ALWAYS upgrade in this order:
+
+1. kubeadm      (the upgrade tool itself — first!)
+2. Control Plane (kube-apiserver, scheduler, controller, etcd)
+3. kubelet + kubectl on control plane node
+4. Worker nodes  (one at a time — drain → upgrade → uncordon)
+
+NEVER:
+  ❌ Upgrade worker before control plane
+  ❌ Skip more than one minor version (1.27 → 1.28 → 1.29, not 1.27 → 1.29)
+  ❌ Upgrade kubelet before kubeadm</code></pre>
+
+  <div class="callout callout-warn">
+    <strong>⚠️ One Minor Version at a Time</strong>
+    Kubernetes only supports upgrading <strong>one minor version at a time</strong>.
+    If you're on 1.27 and want 1.29, you must go 1.27 → 1.28 → 1.29.
+    Skipping versions is not supported!
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>2. Check Current Versions</h2>
+
+  <pre><code># Current cluster version
+kubectl get nodes
+# NAME            STATUS   ROLES           VERSION
+# controlplane    Ready    control-plane   v1.28.0  ← current
+# worker-1        Ready    worker          v1.28.0
+# worker-2        Ready    worker          v1.28.0
+
+# Current kubeadm version
+kubeadm version
+
+# Available versions to upgrade to
+apt-cache madison kubeadm       # Ubuntu/Debian
+yum list --showduplicates kubeadm  # CentOS/RHEL</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>3. Upgrade Control Plane — Step by Step</h2>
+
+  <h3>Step 1 — Upgrade kubeadm first</h3>
+  <pre><code># Unhold kubeadm (if held)
+apt-mark unhold kubeadm
+
+# Install new version
+apt-get update
+apt-get install -y kubeadm=1.29.0-00
+
+# Hold it again
+apt-mark hold kubeadm
+
+# Verify
+kubeadm version
+# kubeadm version: v1.29.0 ✅</code></pre>
+
+  <h3>Step 2 — Plan the upgrade</h3>
+  <pre><code># See what will be upgraded
+kubeadm upgrade plan
+
+# Output shows:
+# COMPONENT            CURRENT   TARGET
+# kube-apiserver       v1.28.0   v1.29.0
+# kube-controller-mgr  v1.28.0   v1.29.0
+# kube-scheduler       v1.28.0   v1.29.0
+# etcd                 3.5.9     3.5.10
+#
+# You can now apply the upgrade by running:
+# kubeadm upgrade apply v1.29.0</code></pre>
+
+  <h3>Step 3 — Apply the upgrade</h3>
+  <pre><code># Apply — upgrades control plane components
+kubeadm upgrade apply v1.29.0
+
+# Output (long — be patient ~2-5 min):
+# [upgrade/config] Making sure the configuration is correct
+# [upgrade/apply] Upgrading your Static Pod-hosted control plane...
+# [upgrade/apply] SUCCESS! Your cluster was upgraded to "v1.29.0" ✅</code></pre>
+
+  <h3>Step 4 — Drain control plane node</h3>
+  <pre><code># Drain — evict all pods, mark node unschedulable
+kubectl drain controlplane \
+  --ignore-daemonsets \
+  --delete-emptydir-data
+
+# Output:
+# node/controlplane cordoned
+# evicting pod kube-system/coredns-xxx
+# node/controlplane drained ✅</code></pre>
+
+  <h3>Step 5 — Upgrade kubelet and kubectl on control plane</h3>
+  <pre><code># Unhold
+apt-mark unhold kubelet kubectl
+
+# Install
+apt-get install -y kubelet=1.29.0-00 kubectl=1.29.0-00
+
+# Hold again
+apt-mark hold kubelet kubectl
+
+# Restart kubelet
+systemctl daemon-reload
+systemctl restart kubelet</code></pre>
+
+  <h3>Step 6 — Uncordon control plane</h3>
+  <pre><code># Make node schedulable again
+kubectl uncordon controlplane
+
+# Verify
+kubectl get nodes
+# NAME           STATUS   ROLES           VERSION
+# controlplane   Ready    control-plane   v1.29.0  ✅ upgraded!
+# worker-1       Ready    worker          v1.28.0  ← still old
+# worker-2       Ready    worker          v1.28.0  ← still old</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>4. Upgrade Worker Nodes — One at a Time</h2>
+
+  <p>
+    Repeat for <strong>each worker node</strong> individually.
+    Never drain all workers simultaneously — cluster goes down!
+  </p>
+
+  <div class="callout callout-danger">
+    <strong>🚨 SSH into each worker node!</strong>
+    kubeadm, kubelet and kubectl upgrades happen ON the worker node itself.
+    You must SSH in — you cannot do this remotely via kubectl.
+  </div>
+
+  <h3>From the control plane — drain the worker</h3>
+  <pre><code># On CONTROL PLANE — drain worker-1
+kubectl drain worker-1 \
+  --ignore-daemonsets \
+  --delete-emptydir-data
+
+# worker-1 is now cordoned (no new pods)
+# existing pods evicted to other nodes</code></pre>
+
+  <h3>SSH into worker-1 — upgrade kubeadm + kubelet</h3>
+  <pre><code># SSH into worker node
+ssh worker-1
+
+# Step 1 — upgrade kubeadm
+apt-mark unhold kubeadm
+apt-get install -y kubeadm=1.29.0-00
+apt-mark hold kubeadm
+
+# Step 2 — upgrade node config
+kubeadm upgrade node   # ← different from control plane! (no "apply")
+
+# Step 3 — upgrade kubelet + kubectl
+apt-mark unhold kubelet kubectl
+apt-get install -y kubelet=1.29.0-00 kubectl=1.29.0-00
+apt-mark hold kubelet kubectl
+
+# Step 4 — restart kubelet
+systemctl daemon-reload
+systemctl restart kubelet
+
+# Exit worker node
+exit</code></pre>
+
+  <h3>Back on control plane — uncordon worker-1</h3>
+  <pre><code># On CONTROL PLANE
+kubectl uncordon worker-1
+
+# Verify worker-1 is upgraded
+kubectl get nodes
+# NAME           STATUS   VERSION
+# controlplane   Ready    v1.29.0  ✅
+# worker-1       Ready    v1.29.0  ✅
+# worker-2       Ready    v1.28.0  ← next to upgrade</code></pre>
+
+  <h3>Repeat for worker-2</h3>
+  <pre><code>kubectl drain worker-2 --ignore-daemonsets --delete-emptydir-data
+ssh worker-2
+  # upgrade kubeadm, kubeadm upgrade node, upgrade kubelet+kubectl, restart kubelet
+exit
+kubectl uncordon worker-2
+
+# Final state
+kubectl get nodes
+# NAME           STATUS   VERSION
+# controlplane   Ready    v1.29.0  ✅
+# worker-1       Ready    v1.29.0  ✅
+# worker-2       Ready    v1.29.0  ✅  all upgraded!</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>5. drain vs cordon vs uncordon</h2>
+
+  <table>
+    <thead><tr><th>Command</th><th>What it does</th><th>When to use</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><code>kubectl cordon</code></td>
+        <td>Marks node unschedulable — no NEW pods land here</td>
+        <td>Prevent new scheduling without evicting existing pods</td>
+      </tr>
+      <tr>
+        <td><code>kubectl drain</code></td>
+        <td>Cordon + evict ALL existing pods off the node</td>
+        <td>Before maintenance/upgrade — node must be empty</td>
+      </tr>
+      <tr>
+        <td><code>kubectl uncordon</code></td>
+        <td>Marks node schedulable again</td>
+        <td>After maintenance — allow pods to schedule here again</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <pre><code># cordon — stop new pods, keep existing
+kubectl cordon worker-1
+kubectl get node worker-1
+# STATUS: Ready,SchedulingDisabled
+
+# drain — evict everything (includes cordon)
+kubectl drain worker-1 --ignore-daemonsets --delete-emptydir-data
+# --ignore-daemonsets  → DaemonSet pods can't be evicted, skip them
+# --delete-emptydir-data → allow eviction of pods using emptyDir
+
+# uncordon — open for scheduling again
+kubectl uncordon worker-1
+# STATUS: Ready</code></pre>
+
+  <div class="callout callout-warn">
+    <strong>⚠️ drain Flags — Important!</strong>
+    <ul style="margin-top:0.5rem">
+      <li><code>--ignore-daemonsets</code> — always needed (DaemonSet pods can't move)</li>
+      <li><code>--delete-emptydir-data</code> — needed if pods use emptyDir (data will be lost)</li>
+      <li><code>--force</code> — needed if unmanaged pods exist (not owned by a controller)</li>
+    </ul>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>6. apt-mark hold / unhold — Why?</h2>
+
+  <pre><code># hold — prevents package from being auto-upgraded
+apt-mark hold kubeadm kubelet kubectl
+
+# unhold — allow upgrade
+apt-mark unhold kubeadm kubelet kubectl
+
+# Why needed?
+# apt-get upgrade (system updates) would auto-upgrade K8s packages
+# → could break cluster if unintended!
+# hold = safety lock ✅
+
+# Check what's held
+apt-mark showhold
+# kubeadm
+# kubelet
+# kubectl</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>7. kubeadm upgrade apply vs kubeadm upgrade node</h2>
+
+  <table>
+    <thead><tr><th>Command</th><th>Run On</th><th>Does</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><code>kubeadm upgrade apply v1.29.0</code></td>
+        <td>Control plane only</td>
+        <td>Upgrades API server, scheduler, controller-manager, etcd</td>
+      </tr>
+      <tr>
+        <td><code>kubeadm upgrade node</code></td>
+        <td>Worker nodes</td>
+        <td>Updates local kubelet config for new version</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>8. Full Exam Workflow — Cheat Sheet</h2>
+
+  <pre><code">########################################
+# CONTROL PLANE UPGRADE
+########################################
+# 1. Upgrade kubeadm
+apt-mark unhold kubeadm
+apt-get install -y kubeadm=1.29.0-00
+apt-mark hold kubeadm
+
+# 2. Plan + Apply
+kubeadm upgrade plan
+kubeadm upgrade apply v1.29.0
+
+# 3. Drain
+kubectl drain controlplane --ignore-daemonsets --delete-emptydir-data
+
+# 4. Upgrade kubelet + kubectl
+apt-mark unhold kubelet kubectl
+apt-get install -y kubelet=1.29.0-00 kubectl=1.29.0-00
+apt-mark hold kubelet kubectl
+systemctl daemon-reload && systemctl restart kubelet
+
+# 5. Uncordon
+kubectl uncordon controlplane
+
+########################################
+# WORKER NODE UPGRADE (repeat per node)
+########################################
+# From control plane:
+kubectl drain worker-1 --ignore-daemonsets --delete-emptydir-data
+
+# SSH into worker:
+ssh worker-1
+apt-mark unhold kubeadm
+apt-get install -y kubeadm=1.29.0-00
+apt-mark hold kubeadm
+kubeadm upgrade node
+apt-mark unhold kubelet kubectl
+apt-get install -y kubelet=1.29.0-00 kubectl=1.29.0-00
+apt-mark hold kubelet kubectl
+systemctl daemon-reload && systemctl restart kubelet
+exit
+
+# Back on control plane:
+kubectl uncordon worker-1
+kubectl get nodes   # verify v1.29.0</code></pre>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <!-- QUIZ 1 — Concepts -->
+  <h2>🧠 Quiz — Part 1: Concepts</h2>
+
+  <div class="quiz" data-quiz="upg-q1">
+    <h3>Cluster Upgrade — Concepts</h3>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="Always upgrade kubeadm first — it's the tool that orchestrates the upgrade of all other components. Upgrading other components first is unsupported.">
+      <p>1. What is the first component to upgrade when upgrading a Kubernetes cluster?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="uq1" value="a"> kubelet on the control plane</label>
+        <label><input type="radio" name="uq1" value="b"> kubeadm</label>
+        <label><input type="radio" name="uq1" value="c"> kube-apiserver</label>
+        <label><input type="radio" name="uq1" value="d"> etcd</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="Kubernetes only supports upgrading one minor version at a time. 1.27 → 1.28 → 1.29 is correct. Skipping from 1.27 directly to 1.29 is unsupported and may break the cluster.">
+      <p>2. Your cluster is on v1.27.0. You want to reach v1.29.0. What is the correct path?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="uq2" value="a"> Upgrade directly from v1.27.0 to v1.29.0 in one step</label>
+        <label><input type="radio" name="uq2" value="b"> v1.27.0 → v1.27.9 → v1.29.0</label>
+        <label><input type="radio" name="uq2" value="c"> v1.27.0 → v1.28.0 → v1.29.0</label>
+        <label><input type="radio" name="uq2" value="d"> v1.27.0 → v1.30.0 (always go to latest)</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="kubectl drain cordons the node (no new pods) AND evicts all existing pods to other nodes. This empties the node safely before maintenance. --ignore-daemonsets is needed because DaemonSet pods can't be evicted.">
+      <p>3. What does <code>kubectl drain worker-1 --ignore-daemonsets</code> do?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="uq3" value="a"> Deletes all pods on worker-1 permanently</label>
+        <label><input type="radio" name="uq3" value="b"> Stops the kubelet service on worker-1</label>
+        <label><input type="radio" name="uq3" value="c"> Prevents new pods from scheduling but keeps existing pods running</label>
+        <label><input type="radio" name="uq3" value="d"> Marks node unschedulable and evicts all pods to other nodes</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="a"
+         data-explanation="kubeadm upgrade node is for worker nodes. It updates the local kubelet configuration to match the new version. kubeadm upgrade apply is only run on the control plane.">
+      <p>4. When upgrading a worker node, which kubeadm command do you run (not the control plane command)?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="uq4" value="a"> kubeadm upgrade node</label>
+        <label><input type="radio" name="uq4" value="b"> kubeadm upgrade apply v1.29.0</label>
+        <label><input type="radio" name="uq4" value="c"> kubeadm upgrade worker v1.29.0</label>
+        <label><input type="radio" name="uq4" value="d"> kubeadm node upgrade --version=1.29.0</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="apt-mark hold prevents the package manager from accidentally upgrading K8s packages during routine system updates (apt-get upgrade). Without hold, unintended upgrades could break the cluster.">
+      <p>5. Why do you run <code>apt-mark hold kubelet kubeadm kubectl</code> after upgrading?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="uq5" value="a"> To lock the version in the Kubernetes API</label>
+        <label><input type="radio" name="uq5" value="b"> To prevent accidental auto-upgrade during routine system updates</label>
+        <label><input type="radio" name="uq5" value="c"> To prevent the packages from being used by other users</label>
+        <label><input type="radio" name="uq5" value="d"> Required for systemctl restart kubelet to work</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="After draining and upgrading a worker node, kubectl uncordon makes it schedulable again. Without uncordon, the node stays cordoned and no new pods will be scheduled there.">
+      <p>6. After upgrading kubelet on worker-1 and restarting it, what must you do from the control plane?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="uq6" value="a"> kubectl drain worker-1 again to refresh it</label>
+        <label><input type="radio" name="uq6" value="b"> kubectl delete node worker-1 and re-join it</label>
+        <label><input type="radio" name="uq6" value="c"> kubectl uncordon worker-1</label>
+        <label><input type="radio" name="uq6" value="d"> systemctl restart kubelet on control plane</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('upg-q1')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('upg-q1')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="upg-q1-score"></div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <!-- QUIZ 2 — Read the Command -->
+  <h2>🧠 Quiz — Part 2: Read the Command</h2>
+
+  <div class="quiz" data-quiz="upg-q2">
+    <h3>Cluster Upgrade — Command Reading</h3>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="kubeadm upgrade plan shows what can be upgraded — current vs target versions for each control plane component. It does NOT actually perform any upgrade.">
+      <p>1. What does <code>kubeadm upgrade plan</code> do?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="urq1" value="a"> Upgrades all components to the latest stable version</label>
+        <label><input type="radio" name="urq1" value="b"> Creates an upgrade plan file you must approve</label>
+        <label><input type="radio" name="urq1" value="c"> Shows available upgrade versions and what will change — does NOT upgrade anything</label>
+        <label><input type="radio" name="urq1" value="d"> Plans the drain sequence for all worker nodes</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="systemctl daemon-reload reloads systemd unit files (needed after package update changes the kubelet service file). systemctl restart kubelet then starts the new version of kubelet.">
+      <p>2. Why are these two commands run together after installing new kubelet?</p>
+      <pre class="quiz-code">systemctl daemon-reload
+systemctl restart kubelet</pre>
+      <div class="quiz-options">
+        <label><input type="radio" name="urq2" value="a"> daemon-reload backs up kubelet config before restart</label>
+        <label><input type="radio" name="urq2" value="b"> daemon-reload reloads systemd unit files after package update, restart applies the new kubelet binary</label>
+        <label><input type="radio" name="urq2" value="c"> Both commands together perform a rolling restart of all pods</label>
+        <label><input type="radio" name="urq2" value="d"> daemon-reload is required only on worker nodes not control plane</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="kubectl get nodes shows NAME, STATUS, ROLES, AGE, and VERSION for each node. The VERSION column shows the kubelet version — this is how you verify each node was successfully upgraded.">
+      <p>3. After upgrading all nodes, which command confirms every node is on v1.29.0?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="urq3" value="a"> kubeadm version --all-nodes</label>
+        <label><input type="radio" name="urq3" value="b"> kubectl get pods -n kube-system -o wide</label>
+        <label><input type="radio" name="urq3" value="c"> kubectl describe nodes | grep Version</label>
+        <label><input type="radio" name="urq3" value="d"> kubectl get nodes</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('upg-q2')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('upg-q2')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="upg-q2-score"></div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <!-- QUIZ 3 — Write the Command -->
+  <h2>🧠 Quiz — Part 3: Write the Command</h2>
+
+  <div class="quiz" data-quiz="upg-q3">
+    <h3>Cluster Upgrade — Command Writing</h3>
+
+    <div class="quiz-question" data-answer="b"
+         data-explanation="apt-cache madison kubeadm lists all available versions of kubeadm in the apt repository. Use this to find the exact package version string needed for apt-get install.">
+      <p>1. How do you check which kubeadm versions are available to install on Ubuntu?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="uwq1" value="a"> kubectl get versions --component=kubeadm</label>
+        <label><input type="radio" name="uwq1" value="b"> apt-cache madison kubeadm</label>
+        <label><input type="radio" name="uwq1" value="c"> kubeadm upgrade list --available</label>
+        <label><input type="radio" name="uwq1" value="d"> apt-get search kubeadm --versions</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="c"
+         data-explanation="kubectl drain with --ignore-daemonsets --delete-emptydir-data are the standard flags. --ignore-daemonsets skips DaemonSet pods (they'll be recreated). --delete-emptydir-data allows evicting pods with emptyDir volumes.">
+      <p>2. Drain worker-2 before upgrading it. Which command?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="uwq2" value="a"> kubectl cordon worker-2 --delete-all-pods</label>
+        <label><input type="radio" name="uwq2" value="b"> kubectl drain worker-2 --force --all</label>
+        <label><input type="radio" name="uwq2" value="c"> kubectl drain worker-2 --ignore-daemonsets --delete-emptydir-data</label>
+        <label><input type="radio" name="uwq2" value="d"> kubectl evict worker-2 --ignore-daemonsets</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="a"
+         data-explanation="kubeadm upgrade apply v1.29.0 upgrades the control plane components (apiserver, scheduler, controller-manager, etcd). This is only run on the control plane node after upgrading kubeadm itself.">
+      <p>3. After upgrading kubeadm on the control plane, which command upgrades the control plane components?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="uwq3" value="a"> kubeadm upgrade apply v1.29.0</label>
+        <label><input type="radio" name="uwq3" value="b"> kubeadm upgrade node v1.29.0</label>
+        <label><input type="radio" name="uwq3" value="c"> kubeadm apply upgrade --version=1.29.0</label>
+        <label><input type="radio" name="uwq3" value="d"> kubectl upgrade controlplane --version=v1.29.0</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+    <div class="quiz-question" data-answer="d"
+         data-explanation="kubectl cordon marks a node as SchedulingDisabled without evicting pods. Use this when you want to prevent new pods from landing on a node but keep existing pods running.">
+      <p>4. You want to prevent new pods from scheduling on worker-1 but keep existing pods running. Which command?</p>
+      <div class="quiz-options">
+        <label><input type="radio" name="uwq4" value="a"> kubectl drain worker-1 --ignore-daemonsets</label>
+        <label><input type="radio" name="uwq4" value="b"> kubectl taint node worker-1 key=value:NoSchedule</label>
+        <label><input type="radio" name="uwq4" value="c"> kubectl label node worker-1 schedulable=false</label>
+        <label><input type="radio" name="uwq4" value="d"> kubectl cordon worker-1</label>
+      </div>
+      <div class="quiz-feedback"></div>
+    </div>
+
+  </div>
+  <button class="quiz-btn" onclick="checkQuiz('upg-q3')">Check Answers</button>
+  <button class="quiz-btn" onclick="resetQuiz('upg-q3')" style="background:#6b7280;margin-left:.5rem">Reset</button>
+  <div id="upg-q3-score"></div>
+
+  <!-- ══════════════════════════════════════════════════════════ -->
+  <h2>📖 Primary Source</h2>
+  <p>
+    <a href="https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-upgrade/" target="_blank">
+      kubernetes.io — Upgrading kubeadm clusters
+    </a>
+  </p>
+
+  <div class="callout callout-tip">
+    <strong>💬 Ask your teacher!</strong>
+    Want to go deeper on upgrading HA clusters, kubeadm join tokens,
+    or troubleshooting a failed upgrade? Ask a follow-up!
+  </div>
+
+  <!-- Nav -->
+  <nav class="lesson-nav">
+    <a href="0007-etcd-backup-restore.html">← Lesson 7: etcd Backup &amp; Restore</a>
+    <a href="0009-troubleshooting-apps.html">Lesson 9: Troubleshooting →</a>
+  </nav>
+
+</div>
+</body>
+</html>
